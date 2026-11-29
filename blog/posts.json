@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-share-a-claude-code-runners-log-without-showing-its-environment-key",
+    "title": "How to Share a Claude Code Runner's Log Without Showing Its Environment Key",
+    "description": "Start a Claude Code self-hosted runner behind a read-only shell link you can check from a phone, and keep its environment key off every viewer's screen.",
+    "category": "Security",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "self-hosted-runner",
+      "secrets",
+      "read-only"
+    ],
+    "iso_date": "2026-11-29",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-share-a-claude-code-runners-log-without-showing-its-environment-key.webp"
+  },
+  {
     "slug": "how-to-stop-a-frozen-claude-code-session-from-your-phone",
     "title": "How to Stop a Frozen Claude Code Session From Your Phone",
     "description": "Claude Code 2.1.332 fixed a freeze that ignored Ctrl+C. How to end a stuck session from your phone with shell.online's Stop button, and what it sends.",

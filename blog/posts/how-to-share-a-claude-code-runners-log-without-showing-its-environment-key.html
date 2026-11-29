@@ -1,0 +1,112 @@
+<p>Claude Code 2.1.332, <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.332">published on GitHub on 25 November 2026</a>, changed how a self-hosted runner gets its key. Run with no arguments on macOS and Linux, <code>claude self-hosted-runner setup</code> now asks for the environment key in the terminal before Claude starts, and hides it as you paste.</p>
+<p>The key is worth that care. Anthropic's <a href="https://code.claude.com/docs/en/self-hosted-environments-deploy">production guide for self-hosted environments</a> says the environment secret can register runners and pick up any session queued on the environment. It is a bearer credential in the sense of <a href="https://www.rfc-editor.org/rfc/rfc6750">RFC 6750</a>: whoever holds it can use it, with no proof of anything else.</p>
+<p>A runner is also exactly the kind of long process you want to keep an eye on from somewhere else, and that is what <a href="https://github.com/TeoSlayer/shell.online">shell.online</a> is for. A shared terminal is a screen other people look at, though. This guide writes the key where no viewer can see it, starts the runner behind a read-only link, reads its log from a phone, and covers what to do if the key was on screen when someone was watching.</p>
+
+<section>
+<h2>What a viewer of a shared terminal receives</h2>
+<p>When you run a command under <code>shell</code>, the command runs in a pseudoterminal on your machine. The host reads what the program writes to that terminal and sends it, encrypted, to each browser. In the current code, all the terminal content the host sends, live or replayed, comes from that output. Characters you type are written into the program, and you see them only because the terminal driver echoes them back as output. The <a href="https://man7.org/linux/man-pages/man3/termios.3.html">termios manual</a> calls that flag <code>ECHO</code>, "Echo input characters". A program that turns it off, or hides a paste the way 2.1.332 now does, prints nothing for those characters, so a viewer gets nothing.</p>
+<p>The reverse also holds. If a key appears on your screen, every browser with the link and password gets it too. The host keeps the last 512 KiB of output in its own memory, along with a model of the screen that holds up to 100 lines of scrollback, and sends that rebuilt screen to anyone who opens the link later. End-to-end encryption keeps the relay out, as the <a href="/e2ee/">encryption page</a> explains, but not the people you gave the password to. The help text for <code>shell password rotate</code> says it directly: rotation cannot erase terminal output somebody already saw.</p>
+<p>Printing a password where others can read it has a name in MITRE's catalogue, <a href="https://cwe.mitre.org/data/definitions/549.html">CWE-549, Missing Password Field Masking</a>. The 2.1.332 change takes that problem out of the guided setup. The quickstart's manual setup still echoes the key, so the steps below handle that.</p>
+</section>
+
+<section>
+<h2>Step 1: Check the versions and where you are typing</h2>
+<p>The runner needs Claude Code 2.1.224 or later, according to the <a href="https://code.claude.com/docs/en/self-hosted-environments-quickstart">self-hosted environments quickstart</a>. The hidden paste needs 2.1.332. Windows is not supported as a runner host, so this is a macOS or Linux job.</p>
+<pre><code>claude --version
+claude self-hosted-runner --help
+shell --version</code></pre>
+<p>The second command prints the runner's usage text on 2.1.224 or later, and the general <code>claude --help</code> output on anything older. The third should show 0.25.0 or later, the CLI release named in the README.</p>
+<p>Next, check that the terminal you are about to paste into is not itself being shared. On macOS and Linux, shell sets <code>SHELL_ONLINE=1</code> in the environment of every program it starts, so this tells you whether you are inside a session:</p>
+<pre><code>echo "${SHELL_ONLINE:-not shared}"</code></pre>
+<p>It prints <code>1</code> inside a shell session and <code>not shared</code> in a plain terminal. Do the next step only where it prints <code>not shared</code>. The same check covers a less obvious case: if you start a new share from inside an existing one, its start card, password included, prints into the session that is already being watched. The variable does not travel over ssh, so it cannot warn you about a remote shell opened from a shared terminal.</p>
+</section>
+
+<section>
+<h2>Step 2: Write the key to a file while nobody is watching</h2>
+<p>If you hold the Owner role, the guided setup is the simplest route, and on 2.1.332 it hides the key as you paste:</p>
+<pre><code>claude self-hosted-runner setup</code></pre>
+<p>It walks you through creating the environment, starts and then stops a local runner, and writes the runner's start command to <code>./runner-setup/CHEAT-SHEET.md</code>.</p>
+<p>If an Owner created the environment and handed you the key, use the manual route. The quickstart's command for it is <code>(umask 077 &amp;&amp; cat &gt; /etc/claude/environment-secret)</code>, which keeps the key out of shell history but echoes the paste on screen. I would turn echo off as well, and use a directory your own user can write to:</p>
+<pre><code>mkdir -p ~/.config/claude-runner
+(umask 077 &amp;&amp; stty -echo &amp;&amp; cat &gt; ~/.config/claude-runner/environment-secret; stty echo)
+ls -l ~/.config/claude-runner/environment-secret</code></pre>
+<p>Paste the key, press Enter, then Ctrl-D. Nothing appears while you do it. The <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/stty.html">POSIX stty page</a> says <code>-echo</code> turns off echoing back the characters typed, and <code>stty echo</code> at the end turns echo back on once <code>cat</code> finishes, whether or not it succeeded. Ctrl-C stops the whole line before that point, so if you press it, type <code>stty echo</code> and Enter afterwards, unseen, to get your echo back. The <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/umask.html">umask</a> inside the subshell means the file is created readable and writable by you alone, which is what <code>ls -l</code> should show as <code>-rw-------</code>. If the runner will run as another user, run these as that user, or the runner exits with an <code>EACCES</code> error when it reads the file.</p>
+<div class="callout"><p><strong>If the key was on a shared screen, rotating the shell password is not enough.</strong> <code>shell password rotate</code> locks out the current viewers, but anyone who already saw the key still has it, and a viewer who joined later could have received it in the replay. Treat it as leaked and follow Anthropic's steps for a suspected compromise: revoke the suspect session's token from the environment's Activity tab, then have an Owner create a new secret and revoke the old one from the Configuration tab. OWASP's <a href="https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html">Secrets Management Cheat Sheet</a> makes the same point in general terms: restarting the application does not revoke stolen credentials.</p></div>
+</section>
+
+<section>
+<h2>Step 3: Start the runner behind a read-only link</h2>
+<p>Now start the runner under shell, in any terminal:</p>
+<pre><code>shell --read-only --name claude-runner -- claude self-hosted-runner \
+  --environment-secret-file ~/.config/claude-runner/environment-secret \
+  --base-dir ~/claude-runner</code></pre>
+<p><code>--read-only</code> makes a view-only link. The help text says the server blocks browser input on it, and the host drops any input that arrives anyway. <code>--name</code> labels the session in <code>shell list</code> and the web app. Give <code>--base-dir</code> a directory used only by the runner: Anthropic warns that the runner treats what it finds there as its own clones, and can reset or delete files in them.</p>
+<p>shell starts the runner in the background and prints a card like this. In a color terminal a QR code follows, holding the link and the password, with a line saying that anyone who scans it can view this session.</p>
+<pre><code>  Your terminal is ready. Open it in any browser.
+
+  Name       claude-runner
+  Open       https://shell.online/s/EXAMPLE-ONLY#salt=EXAMPLE
+  Password   EXAMPLEpw2
+  Vault      saved to your account vault
+  Access     view only · end-to-end encrypted
+  Session    7f3a91c0d2 · background
+  Closes     when the task exits
+
+  Rejoin     shell attach 7f3a91c0d2
+  Stop       shell kill -- 7f3a91c0d2
+  Run these on this computer. Ctrl-X, then D detaches after rejoining.</code></pre>
+<p>Check that the Access line says <code>view only</code>. The card prints in the terminal you typed the command in, not inside the new session, which is why step 1 checks that this terminal is not shared. The <a href="/cli/">CLI reference</a> lists the other flags.</p>
+</section>
+
+<section>
+<h2>Step 4: Read the runner's log from your phone</h2>
+<p>Open the link on your phone and enter the password. The <a href="/mobile/">phone view</a> shows the same terminal. The log lines to look for come from Anthropic's quickstart and <a href="https://code.claude.com/docs/en/self-hosted-environments-reference">runner reference</a>:</p>
+<ul>
+<li><code>Registered: runner_id=&lt;runner-id&gt;</code> means the runner has registered with your environment and is polling for work.</li>
+<li><code>Picked up session &lt;session-id&gt;</code> means it took a session started at claude.ai/code. The line also gives its active count and capacity.</li>
+<li>A line starting <code>[runner:exit]</code> that says the account workload drained means the runner has nothing left to run and is exiting by design.</li>
+<li>A <code>[runner:fatal]</code> line with <code>poll auth failed</code> or <code>runner record gone server-side</code> means it lost contact with Anthropic, for example because the machine slept. <code>poll auth failed</code> is also what a running runner logs when its key is revoked. A runner started with a revoked or mistyped key prints a line containing <code>RegisterRunner auth failed</code>.</li>
+</ul>
+<p>Claude's replies stay at claude.ai/code. The link shows the host side: whether this machine registered, which session it took, and why it stopped.</p>
+<p>Started this way, the runner serves one session and exits, because <code>--capacity</code> defaults to 1 and <code>--drain-grace-sec</code> to 0. When it exits, the share closes with it.</p>
+</section>
+
+<section>
+<h2>Step 5: Keep one link across sessions</h2>
+<p>To keep one link open while the runner serves session after session, wrap it in a loop so the process shell watches never exits:</p>
+<pre><code>shell --read-only --name claude-runner -- sh -c 'while :; do
+  claude self-hosted-runner \
+    --environment-secret-file "$HOME/.config/claude-runner/environment-secret" \
+    --base-dir "$HOME/claude-runner"
+  echo "runner exited with status $?; starting again in 10 seconds"
+  sleep 10
+done'</code></pre>
+<p>The loop restarts the runner whatever stopped it, a revoked key included, so read the line above each restart message. Find the session with <code>shell list</code> and stop it with <code>shell kill</code>, which ends the process and takes the link offline:</p>
+<pre><code>shell list
+shell kill -- 7f3a91c0d2</code></pre>
+</section>
+
+<section>
+<h2>Step 6: Let a teammate watch</h2>
+<p>Send the link and the password through separate channels, as the help text recommends for sensitive sessions. <code>shell password 7f3a91c0d2</code> prints the password again on this machine if you need it. When the teammate no longer needs access, <code>shell password rotate 7f3a91c0d2</code> makes a fresh password and link without restarting the runner, and current viewers drop off. An earlier post covers <a href="/blog/how-to-revoke-a-shared-terminal-link-without-killing-the-process-behind-it/">revoking a link without stopping the process</a> in more detail, and another walks through <a href="/blog/a-read-only-terminal-link-for-a-training-run-you-check-from-your-phone/">a read-only link you check from your phone</a>.</p>
+<p>Read-only stops the teammate from typing. It does not stop them reading, so assume they see every repository name and session ID the runner logs.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+<ul>
+<li>shell does not find or mask secrets in output. If the runner, a hook or a wrapper script prints a token, viewers get it. The 2.1.332 release notes ask runner operators to update log scrubbers because <code>CLAUDE_CODE_OAUTH_TOKEN</code> can now start with <code>oat02-</code>, and shell is not one of those scrubbers. Printing secrets into logs is <a href="https://cwe.mitre.org/data/definitions/532.html">CWE-532</a>, and a terminal link is a log with an audience.</li>
+<li>It does not protect the key file from the sessions the runner serves. Anthropic's production guide says that on a fixed fleet any session's code can read the secret file, and recommends on-demand runners and per-session containers. A loop on your own machine is a convenience, not that isolation.</li>
+<li>It does not replace the runner's own health listener. The runner serves <code>/healthz</code> and <code>/metrics</code> on <code>--health-port</code>, 8080 by default, for <a href="https://prometheus.io/docs/introduction/overview/">Prometheus</a>. That port is the runner's, and <code>--health-port 0</code> turns it off.</li>
+<li>It does not alert you when the runner stops. You find out by looking.</li>
+<li>The <code>SHELL_ONLINE</code> check in step 1 is from the macOS and Linux code. I did not check Windows, which cannot host a runner anyway.</li>
+</ul>
+<p>The <a href="/security/">security page</a> and the <a href="/docs/">docs</a> describe the rest of shell's limits.</p>
+</section>
+
+<section>
+<h2>Where Pilot Protocol fits</h2>
+<p>A runner and a shell host both keep a credential on one machine and reach their service by connecting out. <a href="https://pilotprotocol.network/">Pilot Protocol</a>, the networking stack for autonomous agents whose team develops shell.online, deals with the same two things. Its <a href="https://pilotprotocol.network/docs/security">security page</a> describes a persistent Ed25519 identity in <code>~/.pilot/identity.json</code> on every node, a key that needs the same care as a runner's environment secret. Its <a href="https://pilotprotocol.network/docs/firewalls">compat mode</a> carries tunnels over a single outbound TLS connection on 443 for networks that block UDP. For shell's own secret on the host, the session password, the Pilot blog explains <a href="https://pilotprotocol.network/blog/end-to-end-encrypted-terminal-sharing-has-a-second-secret-on-the-host-shell-onli">how v0.24.1 took it out of process environments</a>.</p>
+</section>
+
+<div class="cta"><h3>Put your runner's log on a read-only link</h3><p>Install shell, write the key with echo off, and start the runner with <code>shell --read-only</code>. The source is on GitHub.</p><a href="https://github.com/TeoSlayer/shell.online#get-started">Get shell.online on GitHub</a></div>
