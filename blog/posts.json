@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-find-a-line-in-a-shared-opencode-session-from-your-phone",
+    "title": "How to Find a Line in a Shared OpenCode Session From Your Phone",
+    "description": "Use OpenCode 2.4.3's new /find on a phone through a shell link, and search a test log beside it with Refstream, knowing where each search stops.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "opencode",
+      "refstream",
+      "terminal-search",
+      "mobile"
+    ],
+    "iso_date": "2026-11-30",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-find-a-line-in-a-shared-opencode-session-from-your-phone.webp"
+  },
+  {
     "slug": "how-to-share-a-claude-code-runners-log-without-showing-its-environment-key",
     "title": "How to Share a Claude Code Runner's Log Without Showing Its Environment Key",
     "description": "Start a Claude Code self-hosted runner behind a read-only shell link you can check from a phone, and keep its environment key off every viewer's screen.",
