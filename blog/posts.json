@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-see-why-a-sandboxed-claude-code-session-quit-from-your-phone",
+    "title": "How to See Why a Sandboxed Claude Code Session Quit From Your Phone",
+    "description": "Turn on Claude Code's strict sandbox for one shell.online session and keep the link open long enough to read why it refused to start.",
+    "category": "Security",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "sandbox",
+      "mobile",
+      "exit-codes"
+    ],
+    "iso_date": "2026-12-01",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-see-why-a-sandboxed-claude-code-session-quit-from-your-phone.webp"
+  },
+  {
     "slug": "how-to-find-a-line-in-a-shared-opencode-session-from-your-phone",
     "title": "How to Find a Line in a Shared OpenCode Session From Your Phone",
     "description": "Use OpenCode 2.4.3's new /find on a phone through a shell link, and search a test log beside it with Refstream, knowing where each search stops.",

@@ -1,0 +1,89 @@
+<p>Claude Code 2.1.333, <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.333">published on GitHub on 30 November 2026</a>, fixes Claude Code exiting with no message in fullscreen mode, and background sessions showing no reason, when <code>sandbox.failIfUnavailable</code> is set and the sandbox cannot start. That setting turns the sandbox into a gate. The <a href="https://code.claude.com/docs/en/settings-reference#sandbox-failifunavailable">settings reference</a> says it makes Claude Code exit with an error at startup when <code>sandbox.enabled</code> is true but the sandbox cannot start, instead of running commands unsandboxed, and that managed deployments can use it as a security gate.</p>
+<p>A gate that fails closed is the right default for an agent you leave alone, but until this release a closed gate in fullscreen mode looked like a crash with nothing to read. If you run Claude Code behind a shell.online link and watch it from a phone, there is a second way to lose the reason: when the program exits, its link closes, and what a late viewer sees depends on when they opened the page.</p>
+<p>This guide updates Claude Code, checks the sandbox on the machine first, starts a session with the gate turned on for that session only, and then shows exactly what the phone gets when Claude Code refuses to start, and how to keep the link open long enough to read why. The shell.online behavior below comes from the <a href="https://github.com/TeoSlayer/shell.online/tree/v0.25.0">source of release v0.25.0</a>, on its macOS and Linux code paths.</p>
+
+<section>
+<h2>Step 1: Update Claude Code and check the sandbox at the keyboard</h2>
+<p>Update first, since earlier versions exit in fullscreen mode without saying why when this gate closes:</p>
+<pre><code>claude update
+claude -v</code></pre>
+<p>The second command prints the version number. You want 2.1.333 or later. <code>claude update</code> is listed in the <a href="https://code.claude.com/docs/en/cli-reference">CLI reference</a>.</p>
+<p>Then check whether the sandbox can start here. Start Claude Code normally and type <code>/sandbox</code>. The <a href="https://code.claude.com/docs/en/sandboxing">sandboxing guide</a> explains the panel: if it shows only a Dependencies tab, the sandbox cannot start yet, and the tab lists what is missing. On macOS the sandbox uses the built-in Seatbelt framework, so there is nothing to install. On Linux and WSL2 it needs <a href="https://github.com/containers/bubblewrap">bubblewrap</a> and <a href="https://manpages.debian.org/bookworm/socat/socat.1.en.html">socat</a>:</p>
+<pre><code>sudo apt-get install bubblewrap socat
+sysctl kernel.apparmor_restrict_unprivileged_userns</code></pre>
+<p>The first line installs both packages on Ubuntu or Debian. The second prints the state of the AppArmor restriction on unprivileged <a href="https://man7.org/linux/man-pages/man7/user_namespaces.7.html">user namespaces</a>, which bubblewrap depends on. Canonical <a href="https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces">introduced that restriction in Ubuntu 23.10</a>. If the line ends in <code>= 1</code>, the restriction is on, and the sandboxing guide gives two ways around it: an AppArmor profile for <code>/usr/bin/bwrap</code>, or a sysctl that lifts it for every program until you reboot.</p>
+<p>On native Windows there is no Claude Code sandbox at all, so with <code>failIfUnavailable</code> set Claude Code exits at startup every time. The guide suggests WSL2 or a container instead.</p>
+</section>
+
+<section>
+<h2>Step 2: Put the strict settings in a file for this run</h2>
+<p>You do not have to change your own settings to try the gate. The <code>--settings</code> flag takes a path to a settings file or an inline JSON string, and its values override the same keys in your <code>settings.json</code> files for that session. Write a small file in the project:</p>
+<pre><code>cat &gt; strict-sandbox.json &lt;&lt;'EOF'
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false
+  }
+}
+EOF</code></pre>
+<p>These are the three keys the sandboxing guide uses in its managed example. <code>enabled</code> turns the sandbox on for Bash commands. <code>failIfUnavailable</code> makes Claude Code refuse to start rather than fall back to unsandboxed execution. <code>allowUnsandboxedCommands: false</code> stops Claude from retrying a blocked command outside the sandbox. The CLI reference adds that the file must be a regular file no larger than 2 MiB. If your organization sets <code>enabled</code> or <code>failIfUnavailable</code> in managed settings, the managed value wins and this file changes nothing for those keys.</p>
+<p>Anthropic's <a href="https://www.anthropic.com/engineering/claude-code-sandboxing">engineering post on the sandbox</a> explains why both halves matter: it isolates the filesystem and the network, with bubblewrap on Linux and Seatbelt on macOS, and Anthropic has published the runtime as the open source <a href="https://github.com/anthropic-experimental/sandbox-runtime">sandbox-runtime</a>.</p>
+</section>
+
+<section>
+<h2>Step 3: Start it once in the foreground</h2>
+<p>The first run is the one most likely to fail, so run it where you can see it:</p>
+<pre><code>shell --foreground --name strict -- claude --settings ./strict-sandbox.json</code></pre>
+<p><code>--foreground</code> mirrors and controls the process in the terminal you launched it from instead of returning at once. <code>--name strict</code> labels the session in <code>shell list</code>, <code>shell ls</code> and the web app. The <code>--</code> ends shell's own options, so <code>--settings</code> goes to Claude Code. The <a href="/cli/">CLI reference</a> lists every flag. shell prints its start card with the link, the ten-character password and a QR code, then Claude Code takes over the terminal.</p>
+<p>If the sandbox cannot start, Claude Code 2.1.333 says why and exits, and you read it at your own keyboard. <code>shell help reference</code> notes that <code>--foreground</code> returns the wrapped process status, so <code>echo $?</code> straight afterwards prints Claude Code's exit code. If Claude Code shows its prompt, the gate passed.</p>
+</section>
+
+<section>
+<h2>Step 4: Know what a background start does when the program quits</h2>
+<p>Without <code>--foreground</code>, shell runs the command in the background and returns once the share is ready:</p>
+<pre><code>shell --name strict -- claude --settings ./strict-sandbox.json</code></pre>
+<p>If Claude Code exits within 250 milliseconds of starting, the grace period the source gives a background start, shell prints no link. It prints <code>shell: task exited before its share became usable (exit code N); no link was printed</code>, with Claude Code's real code in place of N, and returns that code itself. Claude Code's own message is not in your terminal in this case. A background session writes to its own pseudo-terminal, and only the share carries that.</p>
+<p>If Claude Code exits after the link is printed, the phone sees one of two things.</p>
+<ul>
+<li><strong>The page was already open.</strong> The host waits for the program's last output, sends one final screen and the exit code, and the relay closes every viewer's connection with close code 4000. The share page keeps that final screen, adds <code>Session ended.</code> and <code>This sharing link no longer exists.</code> under it, and stops taking input. Whatever Claude Code printed on the way out is still on your phone.</li>
+<li><strong>The page opened afterwards.</strong> The relay no longer has the session, and the page clears to <code>Session no longer exists.</code> and <code>The task ended or the sharing link expired.</code> For a normal share the relay deletes the session's stored state when the program exits, including the last screen it kept, so there is nothing left to show.</li>
+</ul>
+<p>That 4000 is shell.online's own signal for "the task finished". <a href="https://www.rfc-editor.org/rfc/rfc6455">RFC 6455</a> sets aside codes 4000 to 4999 for applications, and <a href="https://developer.mozilla.org/en-US/docs/Web/API/CloseEvent/code">MDN's page on close codes</a> notes that their meaning is whatever the two ends agree on.</p>
+<div class="callout"><p>A link that says "Session no longer exists" a minute after you scanned it is usually not a wrong link. The program behind it exited before you looked, and a normal share keeps nothing once it does. With <code>failIfUnavailable</code> set, a sandbox that cannot start ends the session right after it starts, so the QR code you scanned on your way out may already be dead. Use the wrapper in Step 5 for any run you will open later.</p></div>
+</section>
+
+<section>
+<h2>Step 5: Hold the link open until you have read the reason</h2>
+<p>To keep the last screen for as long as you need, run Claude Code under a small shell script that waits after it exits:</p>
+<pre><code>shell --name strict -- sh -c 'claude --settings ./strict-sandbox.json; echo "claude exited with status $?"; read -r reply'</code></pre>
+<p>When Claude Code exits for any reason, the script prints its exit status from the <code>$?</code> parameter described in the <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html">POSIX shell language</a>, then stops at <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/read.html"><code>read</code></a>, which waits for one line from the terminal. The session and its link stay up until someone sends that line. The 250 millisecond case from Step 4 also goes away, because <code>sh</code> is still running when the handshake ends.</p>
+<p>Fullscreen mode draws Claude Code on the terminal's <a href="https://invisible-island.net/xterm/ctlseqs/ctlseqs.html">alternate screen buffer</a>, as the <a href="https://code.claude.com/docs/en/fullscreen">fullscreen rendering docs</a> describe, so a browser watching it holds the current screen and no history above it. The wrapper's status line is printed after Claude Code has gone, which makes it the last line on the screen the browser shows.</p>
+<p>To close the session once you have read it, press Enter on the phone, or run <code>shell attach &lt;ID&gt;</code> on the computer and press Enter there, or run <code>shell kill -- &lt;ID&gt;</code>. <code>shell list</code> gives the ID. The <a href="/mobile/">mobile guide</a> covers typing into a session from a phone.</p>
+</section>
+
+<section>
+<h2>Step 6: Find the exit code after the link has closed</h2>
+<p>On a machine linked to an account with <code>shell auth</code>, the CLI reports the exit code to the account when the process ends, so you can see that a run quit even after its link is gone. In <a href="/app/">app.shell.online</a>, pick the Finished scope, described as "Processes that exited, and machines that stopped answering". In the List view a finished row shows how long it ran and <code>exit N</code>, and the session's own page lists its Exit code. From a terminal on any linked machine:</p>
+<pre><code>shell ls --all --json | jq '.[] | select(.name == "strict") | {status, exit_code, closed_at}'</code></pre>
+<p><code>shell ls</code> lists your account's sessions from every machine, <code>--all</code> includes the ones that ended, and <code>--json</code> prints the full records as an array. A refused start shows <code>"status": "finished"</code> with its exit code. An earlier post on <a href="/blog/track-terminal-sessions-across-machines-by-name-shell-online-v0-16-adds-name-and/">naming sessions across machines</a> goes further into <code>--name</code> and <code>shell ls</code>.</p>
+<p>The exit code tells you that the gate closed, not why. The reason was on the screen, and only Step 3 or Step 5 keeps it in front of you.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+<ul>
+<li>shell does not sandbox anything. It runs the command in a pseudo-terminal with your user's access. Every guarantee here comes from Claude Code's sandbox, and the sandboxing guide is clear that hooks, local MCP servers and your status line command run outside it with your full access.</li>
+<li>A normal share does not keep its last screen after the program exits, and shell sends no alert when a session ends. Without the wrapper, a phone that was not watching gets nothing but the exit code in your account.</li>
+<li>The wrapper waits forever. A forgotten one holds a live link open, and anyone with an interactive link and its password can type into Claude Code while it runs and into the <code>read</code> afterwards. Use <code>--read-only</code> for a teammate who only needs to watch, and close the session yourself with <code>shell kill</code>. The <a href="/security/">security page</a> says it plainly: anyone with the complete link and password can view and type with the wrapped process's permissions.</li>
+<li>Everything about shell above was read from its Unix code paths. I have not checked the Windows path, and native Windows has no Claude Code sandbox anyway.</li>
+</ul>
+<p>If you already run Claude Code with permission prompts turned off, the post on <a href="/blog/how-to-watch-a-coding-agent-remotely-after-you-turn-off-its-permission-prompts/">watching an agent after you turn its prompts off</a> pairs well with a strict sandbox. The <a href="/docs/">shell.online docs</a> have the full command list.</p>
+</section>
+
+<section>
+<h2>Where Pilot Protocol fits</h2>
+<p>A program that refuses to start in a weaker state is only useful if it says why in words you can look up. <a href="https://pilotprotocol.network/">Pilot Protocol</a>, the networking stack for autonomous agents whose team builds shell.online, takes the same approach with its own daemon. Its <a href="https://pilotprotocol.network/docs/troubleshooting">troubleshooting page</a> starts with the cases where the daemon will not start, such as a malformed <code>--email</code> it refuses at startup, and gives the commands to check and fix them. The <a href="https://pilotprotocol.network/docs/error-codes">error code reference</a> lists protocol, registry, IPC and transport errors by their exact text with a resolution for each, so an agent that hits one can match the string instead of guessing.</p>
+</section>
+
+<div class="cta"><h3>Watch a strict Claude Code session from your phone</h3><p>Install shell, check the sandbox at your keyboard, and start Claude Code behind a link that stays open until you have read how it ended. The source is on GitHub.</p><a href="https://github.com/TeoSlayer/shell.online#get-started">Get shell.online on GitHub</a></div>
