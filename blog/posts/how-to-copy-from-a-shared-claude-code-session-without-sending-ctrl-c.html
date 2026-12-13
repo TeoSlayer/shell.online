@@ -1,0 +1,102 @@
+<p>Anthropic's <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.339">Claude Code 2.1.339</a>, released on December 7, fixed Ctrl+C and Ctrl+D doing nothing at permission prompts, in MCP server forms and in <code>claude setup-token</code>. The release note is short: pressed twice, they now cancel or exit. <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.340">Version 2.1.340</a> fixed the same two keys doing nothing at other prompts a day later, such as the ones about Chrome and Remote Control. Then <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.345">2.1.345</a> on December 10 added Shift-click to select text in fullscreen mode, which works "in terminals that pass Shift-clicks to Claude Code".</p>
+
+<p>Those are the keys you reach for when you want to copy something. In a terminal you watch through a browser, Ctrl+C is both the copy shortcut and the interrupt, and Claude Code's fullscreen renderer takes mouse selection for itself. Until this week a stray Ctrl+C at a permission prompt was harmless. Now a second one cancels the prompt. If you share a Claude Code session with <a href="/docs/">shell.online</a> and copy file paths, commands or error lines out of it, it is worth knowing exactly which key does what on the page you are looking at.</p>
+
+<p>This guide starts Claude Code under shell so that selecting text in the browser works, shows which keys the share page treats as copy, explains where Claude Code's own copy lands (it is not your browser), and covers what Ctrl-D does on its way to the session.</p>
+
+<section>
+<h2>Step 1: Start Claude Code with mouse capture off</h2>
+
+<p>Claude Code's <a href="https://code.claude.com/docs/en/fullscreen">fullscreen rendering</a> draws on the terminal's alternate screen and captures mouse events. A click and drag then selects text inside Claude Code, not in your terminal, and the docs make it the starting renderer for many setups, including sessions that fetch feature flags from Anthropic for people who first used Claude Code on or after May 6, 2026. The same page gives a switch that keeps the flicker-free renderer but hands selection back to the terminal: <code>CLAUDE_CODE_DISABLE_MOUSE=1</code>.</p>
+
+<p>Start the session from your project directory with the variable set for Claude Code only:</p>
+
+<pre><code>shell --name notes -- env CLAUDE_CODE_DISABLE_MOUSE=1 claude</code></pre>
+
+<p><code>shell</code> starts the command in the background, prints its start card with the browser link and the session password, and gives you your prompt back. <code>--name notes</code> labels the session in <code>shell ls</code> and the web app. Everything after <code>--</code> is the command shell runs, so <code>env</code> sets the variable for Claude Code without touching the rest of your environment. Open the link on your laptop and enter the password. The <a href="/cli/">CLI reference</a> lists the other start options.</p>
+
+<p>The trade is spelled out in Claude Code's docs. With mouse capture disabled, PgUp, PgDn, Ctrl+Home and Ctrl+End still scroll, and the terminal handles selection. You lose click-to-position-cursor, click-to-expand, URL clicking and wheel scrolling inside Claude Code. If you want the wheel back, <code>CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1</code> keeps wheel scrolling and turns off clicks, but Claude Code still captures the mouse, so you are back to holding a modifier for a native selection (Step 3).</p>
+</section>
+
+<section>
+<h2>Step 2: Select and copy on the share page</h2>
+
+<p>With mouse capture off, a drag in the browser is handled by <a href="https://github.com/xtermjs/xterm.js">xterm.js</a>, the terminal emulator the share page runs. Drag across the lines you want and they highlight. Double-click selects a word. The page also turns on xterm.js's right-click-selects-word option, so a right-click on a file path selects it.</p>
+
+<p>Now press Ctrl+C, or Cmd+C on a Mac. The share page checks one thing first: is there a selection? If there is, it writes the selected text to your clipboard with the <a href="https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText">Clipboard API's writeText</a> (or an older copy command where that API is missing) and sends nothing to the session. If there is no selection, Ctrl+C goes through to the session as the single byte 3, which a terminal reads as interrupt. The <a href="https://man7.org/linux/man-pages/man3/termios.3.html">termios(3) page</a> lists it as VINTR.</p>
+
+<p>That second case is the one the Claude Code release changes. Claude Code's <a href="https://code.claude.com/docs/en/interactive-mode">interactive mode reference</a> says Ctrl+C interrupts a running operation, and when nothing is running the first press clears your prompt and the second exits. Since 2.1.339 a permission prompt also answers to it: two presses cancel. So the habit to build is simple. Look for the highlight before you press Ctrl+C. No highlight means you are sending an interrupt.</p>
+
+<p>The phone key bar's interrupt key sends the same byte 3 directly, with no selection check. The <a href="/mobile/">mobile guide</a> says it plainly: Ctrl-C interrupts the running command and is not a copy shortcut there. In Claude Code 2.1.339 or later, two taps at a permission prompt cancel it.</p>
+</section>
+
+<section>
+<h2>Step 3: When Claude Code still has the mouse</h2>
+
+<p>If you started Claude Code without the variable, or with clicks disabled but capture on, the browser sees a program that asked for mouse reports. Those requests are the mouse tracking modes in <a href="https://invisible-island.net/xterm/ctlseqs/ctlseqs.html">xterm's control sequence reference</a>, and while they are on, xterm.js sends your clicks and drags to the program instead of selecting.</p>
+
+<p>xterm.js has one way around that, and it depends on your system. Its selection code forces a local selection when Shift is held, except on a Mac, where it uses Option and only when the page sets the <a href="https://xtermjs.org/docs/api/terminal/interfaces/iterminaloptions/">macOptionClickForcesSelection option</a>. The shell.online share page does not set it. In practice:</p>
+
+<ul>
+<li>On Windows, Linux or ChromeOS, hold Shift and drag. xterm.js selects, Claude Code never sees the drag, and Ctrl+C copies as in Step 2.</li>
+<li>On a Mac, neither Shift nor Option forces a selection on the share page. Your drag goes to Claude Code as mouse reports, and a Shift-click goes to Claude Code too, which is the gesture 2.1.345 added. I have not tested that path from a browser, so treat it as untested.</li>
+</ul>
+
+<p>If you are on a Mac and need to copy, restart the session with <code>CLAUDE_CODE_DISABLE_MOUSE=1</code> as in Step 1, or switch Claude Code to the classic renderer with <code>/tui default</code>, which the fullscreen docs describe.</p>
+
+<div class="callout">
+<p><strong>Claude Code's own copy lands on the host, not in your browser.</strong> When you select inside fullscreen Claude Code, it copies on mouse release by default. The fullscreen docs say that on a local session it runs a native clipboard tool: <code>pbcopy</code> on macOS, <code>wl-copy</code>, <code>xclip</code> or <code>xsel</code> on Linux, and <code>Set-Clipboard</code> on Windows. It falls back to OSC 52 escape sequences only over SSH. A session started with shell is local to the machine that runs it, so the text goes to that machine's clipboard. The result: you see Claude Code's copy toast in the browser and your phone's clipboard stays empty, while anyone with input access who drags across a fullscreen session can replace whatever the host's owner had copied.</p>
+</div>
+</section>
+
+<section>
+<h2>Step 4: Know what Ctrl-D does on the way through</h2>
+
+<p>Ctrl-D is the other key with a new meaning at Claude Code's prompts, and shell treats it with more caution than Ctrl+C. In a terminal it is the EOF character, VEOF in the <a href="https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap11.html">POSIX general terminal interface</a>, and a shell that reads it on an empty line exits.</p>
+
+<p>On the share page, the first Ctrl-D sends nothing. A notice appears: "Ctrl-D can end this process. Press Ctrl-D again within 3 seconds to send EOF." Press it again inside those three seconds and the page sends a separate confirmed-EOF message, which the CLI turns into the byte 4 on the session's terminal. Any other key in between cancels the confirmation. The CLI enforces its half too: an ordinary input message that consists of the byte 4 alone is dropped, so a page that skips the warning cannot send EOF that way.</p>
+
+<p>Claude Code adds its own step on top. Per the interactive mode reference, its first Ctrl+D shows a confirmation hint and a second press within 800 milliseconds exits, while Ctrl+D with text in the prompt deletes the character after the cursor. Through the share page that means two confirmed EOFs inside 800 milliseconds, four key presses in all, which is hard to do by accident. To end Claude Code on purpose, type <code>/exit</code>, listed in the <a href="https://code.claude.com/docs/en/commands">commands reference</a>.</p>
+
+<p>The confirmation lives on the share page. The terminal tabs in the <a href="/app/">web app</a> do not show it in the current code, and since they send Ctrl-D as an ordinary input message, the CLI drops it there.</p>
+</section>
+
+<section>
+<h2>Step 5: Check the version and the session</h2>
+
+<p>The Ctrl+C and Ctrl+D behavior at prompts depends on the Claude Code on the machine, not on shell. Check it before you start:</p>
+
+<pre><code>claude --version</code></pre>
+
+<p>Anything at 2.1.339 or later has the change at permission prompts, and 2.1.340 or later at the Chrome and Remote Control prompts. Then confirm the session is up and labelled:</p>
+
+<pre><code>shell list</code></pre>
+
+<p>On a wide terminal this prints a table with each active share's short ID, name, uptime, relay status, closing time, access mode, command and a shortened link, and points you to <code>shell list --json</code> for long URLs and full credentials. The NAME column says <code>notes</code> and the COMMAND column shows <code>env CLAUDE_CODE_DISABLE_MOUSE=1 claude</code>, which is a quick way to tell which of your running sessions you can copy from.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>It does not guard Ctrl+C. Only Ctrl-D gets a confirmation. A Ctrl+C with no highlight interrupts Claude Code, and two at a permission prompt cancel it.</li>
+<li>It does not sync clipboards. Nothing on the share page reads or writes the host's clipboard, and the <a href="/security/">security page</a> describes what the relay can and cannot see of a session.</li>
+<li>It does not give you selection on a phone in a program that captures the mouse. The mobile guide says touch gestures in such programs are sent as wheel input. If you mostly read Claude Code on a phone, the Chat view in an <a href="/blog/watch-claude-code-from-your-phone-as-a-conversation-not-an-80-column-grid/">earlier post on reading Claude Code as a conversation</a> may suit you better.</li>
+<li>It does not make Claude Code's mouse features work alongside native selection. Click-to-expand and wheel scrolling go away with <code>CLAUDE_CODE_DISABLE_MOUSE=1</code>.</li>
+<li>It does not change who can type. A teammate with input access can still send Ctrl+C. A read-only link, covered in the <a href="/blog/how-to-watch-a-coding-agent-remotely-after-you-turn-off-its-permission-prompts/">post on watching an agent after you turn off its prompts</a>, sends no input at all.</li>
+</ul>
+
+<p>I took the behavior above from the share page and CLI source on the current main branch of the <a href="https://github.com/TeoSlayer/shell.online">shell.online repository</a> and from Claude Code's documentation, not from testing every browser and system. The clipboard write itself is governed by the <a href="https://w3c.github.io/clipboard-apis/">W3C Clipboard API draft</a>, and a browser that refuses it leaves the text uncopied.</p>
+</section>
+
+<section>
+<h2>Where Pilot Protocol fits</h2>
+
+<p>Copying a line out of a terminal is how a person moves text from an agent to somewhere else. It is also a poor way for two agents to pass data: a selection carries whatever was on screen, and a stray keystroke can interrupt the run you were copying from. shell.online is developed by <a href="https://pilotprotocol.network/">Pilot Protocol</a>, a networking stack for agents that sends data between them as addressed messages instead of keystrokes. Its <a href="https://pilotprotocol.network/docs/concepts">concepts page</a> explains how every agent gets a 48-bit virtual address and opens encrypted connections to others. The <a href="https://pilotprotocol.network/docs/trust">trust documentation</a> covers who may connect at all: nodes are private by default and reject incoming traffic until a handshake establishes mutual trust, which is the same question a share link answers for people.</p>
+</section>
+
+<div class="cta">
+<h3>Copy the line, keep the run</h3>
+<p>Start Claude Code with mouse capture off, select before you press Ctrl+C, and type /exit when you mean it. The full command list is in the CLI reference.</p>
+<a href="/cli/">Read the CLI reference</a>
+</div>
