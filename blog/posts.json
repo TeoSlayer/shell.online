@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-paste-a-multi-line-prompt-into-claude-code-from-your-phone",
+    "title": "How to Paste a Multi-Line Prompt Into Claude Code From Your Phone",
+    "description": "Insert a long, multi-line prompt into a Claude Code session shared with shell.online from a phone, as one paste that waits until you press enter.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "bracketed-paste",
+      "mobile",
+      "xterm-js"
+    ],
+    "iso_date": "2026-12-14",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-paste-a-multi-line-prompt-into-claude-code-from-your-phone.webp"
+  },
+  {
     "slug": "how-to-copy-from-a-shared-claude-code-session-without-sending-ctrl-c",
     "title": "How to Copy From a Shared Claude Code Session Without Sending Ctrl+C",
     "description": "Copy text out of a Claude Code session shared with shell.online, and know what Ctrl+C and Ctrl+D send now that Claude Code acts on them at prompts.",
