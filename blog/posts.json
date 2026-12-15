@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-allow-a-command-auto-mode-blocked-in-a-shared-claude-code-session",
+    "title": "How to Allow a Command Auto Mode Blocked in a Shared Claude Code Session",
+    "description": "Answer Claude Code's new blocked-command prompt from shell attach, a laptop browser or a phone, and decide who else on the link can approve it.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "auto-mode",
+      "permissions",
+      "shell-attach"
+    ],
+    "iso_date": "2026-12-15",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-allow-a-command-auto-mode-blocked-in-a-shared-claude-code-session.webp"
+  },
+  {
     "slug": "how-to-paste-a-multi-line-prompt-into-claude-code-from-your-phone",
     "title": "How to Paste a Multi-Line Prompt Into Claude Code From Your Phone",
     "description": "Insert a long, multi-line prompt into a Claude Code session shared with shell.online from a phone, as one paste that waits until you press enter.",

@@ -1,0 +1,136 @@
+<p>Anthropic published <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.347">Claude Code 2.1.347</a> on December 14. The second line of its release notes adds a prompt for allowing an action that auto mode blocked, shown when Claude stops without it. For a command in the terminal, you press <code>ctrl+x y</code> to always allow it or <code>ctrl+x o</code> to allow it once.</p>
+
+<p>In auto mode a classifier decides which commands run, so you can go a long time without being asked anything. When the classifier says no and Claude cannot find another way, the work waits for you, and the answer is now a two-key shortcut that starts with Ctrl-X. <code>shell attach</code>, the command that rejoins a shared session from your own terminal, uses Ctrl-X as well: Ctrl-X followed by D leaves the session.</p>
+
+<p>This guide starts Claude Code in auto mode under shell, then answers a blocked command from three places: an attached terminal, a laptop browser and a phone. The phone needs a different route, because the share page's key bar has no Ctrl-X. The last step decides who else on the link can press the keys.</p>
+
+<section>
+<h2>Step 1: Update Claude Code and start a named session</h2>
+
+<p>On the computer that will do the work, check the version:</p>
+
+<pre><code>claude --version</code></pre>
+
+<p>The release notes list the prompt under 2.1.347, while the <a href="https://code.claude.com/docs/en/keybindings#permission-actions">keyboard shortcut reference</a> gives 2.1.345 as the minimum for the two shortcuts. Be on 2.1.347 or later. If you are behind, run <code>claude update</code> before you start the session.</p>
+
+<p>From the project directory, start Claude Code under shell:</p>
+
+<pre><code>shell --name release-notes -- claude --permission-mode auto</code></pre>
+
+<p>shell runs <code>claude</code> in the background on this computer and prints a start card. The card has the browser link, a password, an Access line that reads "view and type", and a Rejoin line with the exact command for coming back, such as <code>shell attach Qm4xT9bLk2</code>. Everything after <code>--</code> is the shared command, so <code>--permission-mode auto</code> belongs to Claude Code. Its <a href="https://code.claude.com/docs/en/permission-modes">permission modes page</a> lists the models that support auto mode. The <a href="/cli/">CLI reference</a> has the shell side.</p>
+</section>
+
+<section>
+<h2>Step 2: Read the command before you allow it</h2>
+
+<p>A block is rare enough to deserve a look. When Anthropic <a href="https://www.anthropic.com/engineering/claude-code-auto-mode">described how auto mode works</a> in March, it said people accept 93% of manual permission prompts, and that the full classifier pipeline stops 0.4% of harmless actions in real traffic. It also said the pipeline misses 17% of the overeager actions in its test set. An independent <a href="https://arxiv.org/abs/2604.04978">stress test of the same gate</a> used 128 prompts that vary how ambiguous the request is, and reported a much higher miss rate of 81.0%. Both found that some bad actions get through, so when one is stopped, read it.</p>
+
+<p>Claude Code's guide to <a href="https://code.claude.com/docs/en/auto-mode-config#review-denials">reviewing denials</a> gives the right habit for its list of blocked actions: go by the command or input, and not by the description, which Claude or the tool wrote. Do the same with the new prompt, then pick the smaller of the two answers that does the job:</p>
+
+<ul>
+<li><strong>Ctrl-X, then O</strong> chooses "allow once". Use it for a force push, a deletion, or anything whose target changes from run to run.</li>
+<li><strong>Ctrl-X, then Y</strong> chooses "always allow", or "allow for this session" when that is what the prompt offers. Always allow can add a <a href="https://code.claude.com/docs/en/permissions">permission rule</a> for that exact command.</li>
+</ul>
+
+<p>Closing the shell link does not remove a saved rule. NIST's <a href="https://csrc.nist.gov/glossary/term/least_privilege">definitions of least privilege</a> all come down to granting the minimum a task needs, and for a one-off command the minimum is once.</p>
+</section>
+
+<section>
+<h2>Step 3: Answer from your own terminal with shell attach</h2>
+
+<p>On the host computer, find the session and rejoin it:</p>
+
+<pre><code>shell list
+shell attach Qm4xT9bLk2</code></pre>
+
+<p><code>shell list</code> shows the active shares. <code>shell attach</code> takes the ID, or the first six or more characters of it, and prints one line before the session appears:</p>
+
+<pre><code>Attached to Qm4xT9bLk2. Press Ctrl-X, then D to detach (Ctrl-] also works).</code></pre>
+
+<p>With the <code>Blocked by auto mode</code> prompt on screen, press Ctrl-X, release it, and press O or Y. Claude Code receives both keys.</p>
+
+<p>The reason this works is in <a href="https://github.com/TeoSlayer/shell.online/blob/v0.25.0/cmd/shell/attach_unix.go">the attach source</a>. While attached, your terminal is in <a href="https://pkg.go.dev/golang.org/x/term#MakeRaw">raw mode</a>, so Ctrl-X arrives as a single byte, 0x18 in the <a href="https://man7.org/linux/man-pages/man7/ascii.7.html">ASCII table</a>. shell holds that byte back for up to 750 milliseconds to see what comes next. If it is <code>d</code> or <code>D</code>, shell detaches and sends neither key. If it is anything else, shell forwards the held Ctrl-X together with the new key. In a test of that filter from the current source, on macOS, both <code>0x18 y</code> and <code>0x18 o</code> came through intact.</p>
+
+<p>The <a href="https://man.openbsd.org/tmux.1">tmux manual</a> describes a prefix key, Ctrl-B by default, that you press twice to send through to the program. With <code>shell attach</code> you press Ctrl-X once.</p>
+
+<div class="callout"><p><strong>The second key decides who gets the first one.</strong> Ctrl-X then O or Y answers Claude Code. Ctrl-X then D leaves the session with the prompt still waiting, and nothing has been approved or refused. Run <code>shell attach</code> again to come back. The opposite slip happens when you pause: if D comes about a second after Ctrl-X, shell has already passed Ctrl-X to Claude Code, the D follows it, and you are still attached. To leave, press the pair again without the gap.</p></div>
+
+<p>Claude Code has a timer of its own. Its <a href="https://code.claude.com/docs/en/keybindings#chords">notes on chords</a> give you 3 seconds between the keys before it cancels the shortcut and says so. The default Ctrl-X chords listed on that page do not include D, so the two programs do not compete for the same pair. If you rebind either shortcut, stay away from <code>ctrl+x d</code> and from <code>ctrl+]</code>, because attach acts on both before Claude Code can see them.</p>
+</section>
+
+<section>
+<h2>Step 4: Answer from a laptop browser</h2>
+
+<p>Open the share link, enter the password, and click inside the terminal so it has the keyboard. Press Ctrl-X, release it, then press O or Y. On a Mac that is the Control key, not Command.</p>
+
+<p>There is no detach shortcut in the browser. The share page handles a few Ctrl combinations itself, such as copying a selection on Ctrl-C and asking for a second press on Ctrl-D. Ctrl-X is not among them, so <a href="https://xtermjs.org/">xterm.js</a>, the terminal component behind the page, turns it into the same 0x18 byte and it goes to the session like any other key. To leave, close the tab. Claude keeps running on your computer.</p>
+</section>
+
+<section>
+<h2>Step 5: Answer from a phone, which has no Ctrl-X</h2>
+
+<p>On a screen up to 760 pixels wide, or on a device whose main pointer is <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/pointer">coarse, such as a finger</a>, the share page shows a key bar under the terminal. It has Paste, esc, tab, four arrows, enter and ctrl-c. Nothing on it sends Ctrl-X, a phone's own keyboard normally has no Ctrl key, and the two shortcuts are the only keys Claude Code's shortcut reference lists for allowing a blocked command. Its documentation gives two other routes.</p>
+
+<p>The first is the list of blocked actions, meant for when the prompt gives you no way to answer:</p>
+
+<ol>
+<li>Type <code>/permissions</code> and tap enter on the key bar.</li>
+<li>Use tab or the right arrow to reach the <strong>Recently blocked</strong> tab.</li>
+<li>Move to the action with the down arrow and read its command below the list.</li>
+<li>Type <code>r</code> to approve it for a retry.</li>
+<li>Tap esc to close the dialog, which applies the approval.</li>
+</ol>
+
+<p>This route adds no permission rule. The retry goes through the classifier again, and it can be blocked again.</p>
+
+<p>The second route is to say it. Claude Code's documentation says the classifier reads a message that allows a blocked action as your approval, and that wording counts. Name the action and the detail that makes it dangerous:</p>
+
+<pre><code>Yes, force-push the branch release-notes to origin. Only that branch.</code></pre>
+
+<p>"You can force-push" names only the verb, and the block can stay in place. The same release helps here as well: 2.1.347 fixes several cases where auto mode ignored what you had said, including to a running subagent.</p>
+
+<p>After three blocks in a row, or 20 in total, auto mode pauses and Claude Code goes back to asking. That prompt can carry the text <code>Claude Code will automatically block this request</code> and gives you two minutes. Tapping the up or down arrow on the key bar keeps it waiting while you read. The <a href="/mobile/">mobile guide</a> covers the rest.</p>
+</section>
+
+<section>
+<h2>Step 6: Decide who can press the keys</h2>
+
+<p>A shell session is interactive by default, so everyone with the link and the password can type into it. That includes pressing Ctrl-X Y and leaving an always-allow rule behind. <a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/">OWASP's entry on excessive agency</a> asks for a human to approve high-impact actions before they are taken. Make sure it is the human you had in mind.</p>
+
+<p>If teammates need to watch and you alone should answer, start the session as view only:</p>
+
+<pre><code>shell --read-only --name release-notes -- claude --permission-mode auto</code></pre>
+
+<p>The Access line on the start card now reads "view only", and shell on your computer drops any input that arrives from a browser. <code>shell attach</code> still works, because it connects on the host and not through the link. Viewers see the prompt and what Claude does after your answer. The cost is that your own phone becomes a viewer too: a read-only page hides the key bar, and typing does nothing. An earlier post covers <a href="/blog/a-read-only-terminal-link-for-your-coding-agent-after-plugin4shell/">read-only links for coding agents</a>.</p>
+
+<p>If a link with typing rights has already gone to more people than you intended, <code>shell password rotate Qm4xT9bLk2</code> disconnects the current viewers and issues a new password without stopping Claude. The post on <a href="/blog/how-to-revoke-a-shared-terminal-link-without-killing-the-process-behind-it/">revoking a shared link</a> walks through it. Then open <code>/permissions</code> in the session. It lists every rule and the settings file each one came from, so a rule you did not add is easy to find and remove.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>It does not tell you that a command was blocked. shell carries the screen and the keys. It sends no alert for this prompt, so you find it by looking.</li>
+<li>It does not judge the command. The classifier, the prompt and the rules are all Claude Code's. shell adds no sandbox around them.</li>
+<li>It does not tell Claude Code who answered. Keys from your terminal and keys from any browser arrive at the same input.</li>
+<li>It does not guarantee that the action runs. The documentation says some blocks stay in place whatever you say, and that for those you leave auto mode and answer the ordinary permission prompt.</li>
+<li>Only one local terminal can be attached at a time. A second <code>shell attach</code> is refused with "another local terminal is attached". While yours is attached, the program is drawn at that window's size.</li>
+<li>It does not keep the computer awake. If the host sleeps, Claude sleeps too.</li>
+</ul>
+
+<p>The <a href="/security/">security page</a> sets out what the relay can and cannot see. I would keep "always allow" for commands you have already approved by hand more than once, and use the other key for the rest.</p>
+</section>
+
+<section>
+<h2>The same question between agents</h2>
+
+<p>shell.online is developed by Pilot Protocol, a networking stack for autonomous agents, and the choice between once and always comes up there too. One agent sends another a handshake, with an optional reason, and the request waits in the other side's pending list for a decision. The <a href="https://pilotprotocol.network/docs/cli-reference">pilotctl reference</a> has the commands: <code>pilotctl pending</code> shows each request with its justification, and <code>pilotctl approve</code> or <code>pilotctl reject</code> answers it.</p>
+
+<p>Pilot's <a href="https://pilotprotocol.network/docs/configuration">configuration page</a> also lists <code>--trust-auto-approve</code>, which accepts every incoming handshake. The reference calls it useful for service-agent nodes. For a node that works on your behalf, I would read the justification first, for the same reason you read the command in Step 2.</p>
+</section>
+
+<div class="cta">
+<h3>Try it on a session you can afford to interrupt</h3>
+<p>Install shell, start Claude Code in auto mode under it, and practice the two Ctrl-X pairs before you need them. The source is <a href="https://github.com/TeoSlayer/shell.online">on GitHub</a>.</p>
+<a href="/docs/">Read the shell.online documentation</a>
+</div>
