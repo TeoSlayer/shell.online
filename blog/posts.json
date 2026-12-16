@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-pipe-a-diff-into-a-shared-codex-exec-run-without-losing-it",
+    "title": "How to Pipe a Diff Into a Shared Codex Exec Run Without Losing It",
+    "description": "Share a piped codex exec review as a view-only browser link: where the pipe has to go, how to confirm Codex read the diff, and how to send it test results.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "codex",
+      "code-review",
+      "command-line",
+      "terminal-sharing"
+    ],
+    "iso_date": "2026-12-16",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-pipe-a-diff-into-a-shared-codex-exec-run-without-losing-it.webp"
+  },
+  {
     "slug": "how-to-allow-a-command-auto-mode-blocked-in-a-shared-claude-code-session",
     "title": "How to Allow a Command Auto Mode Blocked in a Shared Claude Code Session",
     "description": "Answer Claude Code's new blocked-command prompt from shell attach, a laptop browser or a phone, and decide who else on the link can approve it.",
