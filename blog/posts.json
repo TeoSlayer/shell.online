@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-stop-pkill-f-from-ending-your-shared-claude-code-session",
+    "title": "How to Stop pkill -f From Ending Your Shared Claude Code Session",
+    "description": "Why pkill -f and pgrep -f match a shared agent session whose prompt names your build, and how to start, wait for and stop that build by session ID instead.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "command-line",
+      "process-management",
+      "terminal-sharing"
+    ],
+    "iso_date": "2026-12-17",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-stop-pkill-f-from-ending-your-shared-claude-code-session.webp"
+  },
+  {
     "slug": "how-to-pipe-a-diff-into-a-shared-codex-exec-run-without-losing-it",
     "title": "How to Pipe a Diff Into a Shared Codex Exec Run Without Losing It",
     "description": "Share a piped codex exec review as a view-only browser link: where the pipe has to go, how to confirm Codex read the diff, and how to send it test results.",
