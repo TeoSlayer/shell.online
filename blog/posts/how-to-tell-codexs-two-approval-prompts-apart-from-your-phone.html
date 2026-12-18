@@ -1,0 +1,147 @@
+<p>OpenAI released <a href="https://github.com/openai/codex/releases/tag/rust-v0.179.0">Codex 0.179.0</a> on December 17. One bug fix changes what your yes means. When the sandbox blocks a command you approved, Codex now needs a separate approval before it runs that command again without the sandbox. The <a href="https://github.com/openai/codex/pull/67933">pull request</a> gives the reason: "Approval to run a command in the sandbox does not cover running it without those restrictions."</p>
+
+<p>Until this release it did cover it. In the setups where Codex offers that retry, a yes from you carried over to the second attempt, and the <a href="https://raw.githubusercontent.com/openai/codex/rust-v0.178.0/codex-rs/core/src/tools/sandboxing.rs">0.178.0 source</a> has a comment that says it: "We do not ask one more time".</p>
+
+<p>The new prompt looks almost the same as the first. It has the same title, the same command and the same highlighted answer, and one added line tells you that this yes removes the sandbox. On a phone that line is easy to miss. This guide sets up a shared Codex session where both prompts can appear, shows how to tell them apart, and keeps a second person from answering the wrong one.</p>
+
+<section>
+<h2>Step 1: Check the Codex version</h2>
+
+<p>On the computer that runs Codex:</p>
+
+<pre><code>codex --version</code></pre>
+
+<p>You want 0.179.0 or later. <a href="https://learn.chatgpt.com/docs/developer-commands">If your install supports self-update</a>, <code>codex update</code> gets it. Otherwise update it with whatever installed it. A Codex session that is already open keeps running the old version, so quit it and start again.</p>
+</section>
+
+<section>
+<h2>Step 2: Decide when Codex should ask</h2>
+
+<p>Which prompts you see depends on Codex's approval policy. Three setups matter here:</p>
+
+<ul>
+<li><strong>The default, <code>on-request</code>.</strong> Commands the sandbox allows run without asking. If the sandbox blocks one, the failure goes back to the model, which can then ask you to run it outside. Codex does not normally retry it by itself, so a command prompt in this mode is usually the bigger request already.</li>
+<li><strong>A folder marked untrusted.</strong> Codex asks before each command unless a rule allows it. If the sandbox then blocks a command you approved, it asks again. This is where you get both prompts.</li>
+<li><strong>A granular policy with <code>sandbox_approval = true</code>.</strong> The first attempt can run without a prompt, so the retry may be the only question you see.</li>
+</ul>
+
+<p>For the second setup, OpenAI's <a href="https://learn.chatgpt.com/docs/agent-approvals-security">approvals documentation</a> says to add an entry to <code>~/.codex/config.toml</code>, the one in your home folder:</p>
+
+<pre><code>[projects."/Users/you/code/billing"]
+trust_level = "untrusted"</code></pre>
+
+<p>If the folder already has an entry that says <code>trusted</code>, change that line and do not add a second entry, because <a href="https://toml.io/en/v1.0.0">TOML does not allow the same table twice</a>. Leave <code>approval_policy</code> out of the file and <code>--ask-for-approval</code> off the command line. An explicit <code>on-request</code> overrides the folder setting. Marking a folder untrusted also turns off the project's own Codex configuration.</p>
+</section>
+
+<section>
+<h2>Step 3: Start Codex under shell</h2>
+
+<p>From the project folder:</p>
+
+<pre><code>shell --name commit-run -- codex --sandbox workspace-write</code></pre>
+
+<p>shell starts Codex in the background on this computer and prints a link and a password. Open the link on your phone and enter the password, or scan the QR code if one is printed. Links are interactive by default, so the phone can type. The <a href="/mobile/">mobile guide</a> covers the page itself.</p>
+
+<p>Codex opens an untrusted folder with a notice first. The highlighted choice is "Open restricted", and enter accepts it.</p>
+</section>
+
+<section>
+<h2>Step 4: Read the two prompts</h2>
+
+<p>A commit is a good test, because it cannot work inside the sandbox. In <code>workspace-write</code> mode Codex can edit your project, but <a href="https://learn.chatgpt.com/docs/agent-approvals-security#protected-paths-in-writable-roots">the same page lists <code>.git</code> as read-only</a>. Ask Codex to commit a small change. The first prompt should look like this:</p>
+
+<pre><code>  Would you like to run the following command?
+
+  $ git commit -am "Fix rounding"
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel</code></pre>
+
+<p>Say yes and Git fails. In a short macOS test that blocked writes to <code>.git</code> with the system sandbox, <code>git commit</code> stopped with "Unable to create '.git/index.lock': Operation not permitted" (path shortened here). When Codex treats the failure as a sandbox denial, the second prompt follows:</p>
+
+<pre><code>  Would you like to run the following command?
+
+  Reason: command failed; retry without sandbox?
+
+  $ git commit -am "Fix rounding"
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel</code></pre>
+
+<p>I put both examples together from the prompt text in the <a href="https://raw.githubusercontent.com/openai/codex/rust-v0.179.0/codex-rs/tui/src/bottom_pane/approval_overlay.rs">0.179.0 source</a>. They are not screenshots, and your prompt may have more options.</p>
+
+<p>The Reason line is the difference to look for. "command failed; retry without sandbox?" is fixed text that Codex itself adds. A reason in any other wording can be the model's own explanation. Sometimes the model asks to leave the sandbox on the first try, and then there is one prompt and no retry.</p>
+
+<div class="callout"><strong>Tap enter once, then look at the screen again.</strong> On a phone, shell shows a row of keys under the terminal with <code>esc</code>, arrows and <code>enter</code>. Both prompts start with "Yes, proceed" highlighted, so a second tap on <code>enter</code> can approve the retry before you have read it. shell does not ask you to confirm, and it cannot take a key back.</div>
+</section>
+
+<section>
+<h2>Step 5: Treat the second prompt as a new question</h2>
+
+<p>The first yes let a command run inside limits. The second lets the same command, and everything it starts, run with your user account's access. OWASP's advice on <a href="https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html">transaction authorization</a> was written for things like payments and fits here: the person approving should be able to identify what matters in the transaction, and authorization credentials should be unique to each operation.</p>
+
+<p>With <code>git commit</code>, the part you cannot see is the hook. Git <a href="https://git-scm.com/docs/githooks">runs the pre-commit hook</a> before it makes the commit. Hooks in <code>.git/hooks</code> sit in the protected folder. Tools such as <a href="https://typicode.github.io/husky/">Husky</a> use Git's <code>core.hooksPath</code> setting and keep their hooks in the project, in <code>.husky/</code>, where Codex may edit files. A retry without the sandbox would run a hook the agent could have just changed.</p>
+
+<p>Check from a normal terminal on the computer before you answer:</p>
+
+<pre><code>git config core.hooksPath
+git status --short</code></pre>
+
+<p>The first command prints the hooks folder if it has been moved, and nothing if it has not. The second lists changed files. Look for anything in the hooks folder, and for <code>package.json</code> if your hook calls a script from it.</p>
+
+<p>Then pick an answer:</p>
+
+<ul>
+<li><strong>No.</strong> Tap <code>esc</code>. Codex stops and waits for your next message. For a commit I would choose this, read the diff and commit by hand.</li>
+<li><strong>Yes, proceed.</strong> This covers one run of one command without the sandbox.</li>
+<li><strong>Yes, and don't ask again for commands that start with a given prefix.</strong> Codex may list this as well. It saves a rule in <code>~/.codex/rules/default.rules</code>, and the <a href="https://learn.chatgpt.com/docs/agent-configuration/rules">rules documentation</a> defines <code>allow</code> as "Run the command outside the sandbox without prompting." After that, matching commands skip both prompts. I would not choose it from a phone.</li>
+</ul>
+
+<p>If the blocked command only needed to write to one other folder, say no and restart Codex with <code>--add-dir</code> and that path. OpenAI's <a href="https://learn.chatgpt.com/docs/developer-commands">command reference</a> prefers that to full access, and it is closer to <a href="https://csrc.nist.gov/glossary/term/least_privilege">least privilege</a> than a yes to the retry.</p>
+</section>
+
+<section>
+<h2>Step 6: Let one person answer</h2>
+
+<p>The pull request fixes a second problem: a late reply to the first prompt could be taken as approval of the retry. Codex now gives the retry its own approval ID, so a reply that names the first one no longer counts.</p>
+
+<p>A key pressed in a shared terminal has no such ID. A terminal app like Codex <a href="https://man7.org/linux/man-pages/man3/termios.3.html">receives keys as they are pressed</a>, and a <code>y</code> answers whichever prompt is open when it arrives. Suppose you approve the first prompt from your phone while a teammate, whose page is a moment behind, presses <code>y</code> for the same prompt. If the retry is on screen by then, their key approves the retry. MITRE's name for this kind of gap, where something changes between the check and the use, is a <a href="https://cwe.mitre.org/data/definitions/367.html">time-of-check time-of-use race</a>.</p>
+
+<p>shell narrows that gap without closing it. The relay accepts typing from one person at a time. While someone types, other pages show a line such as "Guest 2 is typing…" and their keys are dropped. The lock ends 1.8 seconds after the last keystroke it recorded, and then anyone with an interactive link can type again. It does not know that a prompt has changed.</p>
+
+<p>So decide who answers before you send the link. If a teammate only needs to watch, start the session as view only:</p>
+
+<pre><code>shell --read-only --name commit-run -- codex --sandbox workspace-write
+shell list
+shell attach &lt;ID&gt;</code></pre>
+
+<p><code>--read-only</code> blocks typing from every browser, your own phone included. You answer at the computer through <code>shell attach</code>, using the ID from <code>shell list</code>. Press Ctrl-X, then D to leave without stopping Codex. If an interactive link has already gone to the wrong person, <code>shell password rotate &lt;ID&gt;</code> disconnects everyone and makes a new password. <a href="/blog/how-to-revoke-a-shared-terminal-link-without-killing-the-process-behind-it/">Revoking a link without stopping the process</a> goes through that.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>shell does not recognize Codex's prompts. It sends no alert when one appears and does not mark the one that drops the sandbox. You have to look.</li>
+<li>shell adds no sandbox of its own. Codex enforces the limits with <a href="https://learn.chatgpt.com/docs/sandboxing">the operating system's tools</a>, and a yes to the retry removes them for that command.</li>
+<li>The second prompt does not check the command for you. It only makes sure you are asked.</li>
+<li>If you set <code>approvals_reviewer = "auto_review"</code>, eligible requests go to a reviewer agent and may never reach your screen.</li>
+<li>The macOS test covered Git's error message. It was not a full Codex session, and nothing here was tried on Windows.</li>
+</ul>
+
+<p>If you would rather have no prompts at all, read <a href="/blog/how-to-watch-a-coding-agent-remotely-after-you-turn-off-its-permission-prompts/">how to watch an agent after you turn its permission prompts off</a> first. The <a href="/security/">security page</a> explains who can read and type in a session, and the typing lock is in the <a href="https://github.com/TeoSlayer/shell.online">shell.online repository</a>, in <code>worker/index.ts</code>.</p>
+</section>
+
+<section>
+<h2>An approval that names its target</h2>
+
+<p><a href="https://pilotprotocol.network/">Pilot Protocol</a>, whose developers also make shell.online, connects agents on different machines, and it has an approval step too. A connection request waits in a pending list with the sender's node ID and a written justification. The <a href="https://pilotprotocol.network/docs/trust">trust documentation</a> shows the answer as <code>pilotctl approve</code> followed by that ID. The command says which request it approves, so a late one cannot land on the next request in the list. The post on <a href="https://pilotprotocol.network/blog/emergent-trust-networks-agents-choose-peers">how agents choose their peers</a> describes what happens when many of them make that decision one at a time.</p>
+
+<p>A keystroke cannot carry that much. In a terminal, reading the Reason line is how you check what your yes is for.</p>
+</section>
+
+<div class="cta"><h3>Answer your next Codex prompt from your phone</h3><p>Install shell, start Codex with it, and read the Reason line before you tap enter.</p><a href="/docs/">Read the quick start</a></div>
