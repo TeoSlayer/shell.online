@@ -1,0 +1,124 @@
+<p>Anthropic released <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.352">Claude Code 2.1.352</a> on December 17. One line in the release notes matters to anyone who reads a session from another screen. It says the release fixed "<code>/compact</code> and auto-compaction erasing the messages on screen in the classic renderer; they now stay in scrollback, except in screen reader mode".</p>
+
+<p>Compaction is what Claude Code does when a conversation gets long. It <a href="https://code.claude.com/docs/en/context-window#what-survives-compaction">replaces the history the model sees with a summary</a>, either because you typed <code>/compact</code> or by itself as the context window fills. On a long run you are not watching, it can happen while you are away. You then open your phone to see what Claude said an hour ago, and before this fix those messages could be gone from the screen.</p>
+
+<p>The fix covers one of Claude Code's two renderers, and it only helps a phone if the browser page was keeping the lines in the first place. This guide sets up a shared session where you can swipe back past a compaction, shows how much history a browser page holds, and covers how to save the text before you lose it.</p>
+
+<section>
+<h2>Step 1: Update Claude Code</h2>
+
+<p>On the computer that runs Claude Code:</p>
+
+<pre><code>claude --version
+claude update</code></pre>
+
+<p>The first command prints the installed version. You want 2.1.352 or later. The second installs the newest one if you are behind. A session that is already open keeps running the old version, so quit it and start again.</p>
+
+<p>You also need the <code>shell</code> command. <a href="/docs/">The docs</a> cover installing it, and everything below works without a shell.online account.</p>
+</section>
+
+<section>
+<h2>Step 2: See how much a browser page keeps</h2>
+
+<p>Try this with plain numbers before you trust it with a real conversation. The commands in this guide are for macOS and Linux.</p>
+
+<pre><code>shell --name scroll-test -- sh -c 'read -r go; seq 1 500; read -r done'</code></pre>
+
+<p>shell starts the command in the background and prints a link and a password. Open the link on your phone, enter the password, tap the terminal and press enter. The numbers 1 to 500 run past. Now drag down with one finger. You can go all the way back to 1.</p>
+
+<p>Reload the page, enter the password again if it asks, and drag down once more. This time the list stops long before you reach 1. Fed through shell's replay code and xterm.js, the 500 lines came back as 123 on a 24 row screen and as 135 on a 36 row screen.</p>
+
+<p>Both results come from how the page gets its text. While it is connected, it receives everything the program prints and keeps what scrolls off the top. The default terminal view holds 3,000 lines on a phone and 10,000 in a wide desktop window, using the <a href="https://xtermjs.org/docs/api/terminal/interfaces/iterminaloptions/#scrollback">scrollback option in xterm.js</a>. When a page connects, your computer sends it one rebuilt screen instead, with <a href="https://raw.githubusercontent.com/TeoSlayer/shell.online/v0.25.0/internal/ringbuffer/terminal.go">at most 100 lines above it</a>. The page clears itself before it draws that.</p>
+
+<p>Press enter on the phone again and the test session ends.</p>
+
+<div class="callout"><p><strong>The long history lives in the open tab.</strong> A reload or a dropped connection starts you over with the current screen and up to 100 lines. So does opening the link on a second device. Phone browsers can do this to you without asking. Chrome's documentation describes a hidden page being <a href="https://developer.chrome.com/docs/web-platform/page-lifecycle-api">discarded to save resources</a>, with no event fired. If you need the text later, save it as in Step 6.</p></div>
+</section>
+
+<section>
+<h2>Step 3: Start Claude Code in the classic renderer</h2>
+
+<p>Claude Code can draw in two ways. The <a href="https://code.claude.com/docs/en/fullscreen">fullscreen renderer</a> uses the terminal's alternate screen, the way <code>vim</code> does. Microsoft's terminal reference describes that screen as <a href="https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences#alternate-screen-buffer">exactly the dimensions of the window, without any scrollback region</a>. In fullscreen, the browser page has no earlier lines to show you, however long it stays open.</p>
+
+<p>The classic renderer prints to the normal screen, so old messages scroll off the top and the page keeps them. Which one you get by default depends on your setup. If you first used Claude Code on or after May 6, 2026, it is probably fullscreen. Choose classic explicitly for a shared session:</p>
+
+<pre><code>shell --name review -- env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude</code></pre>
+
+<p><code>env</code> sets the variable for this one run. <a href="https://code.claude.com/docs/en/env-vars">Claude Code's variable reference</a> says it selects the classic renderer, keeps the conversation in the terminal's own scrollback, and wins over a saved <code>tui</code> setting. Once Claude Code is up, type <code>/tui</code> with nothing after it. It prints the active renderer.</p>
+
+<p>If you want classic every time, run <code>/tui default</code> once. That saves the setting and relaunches Claude Code. I would do it in a local session first, and not in the middle of a run someone else is watching.</p>
+
+<p>The classic renderer has a cost. Anthropic built fullscreen to stop the screen flashing and the scroll position jumping to the top while Claude works, and you may see both again. Fullscreen also keeps memory use flat in long conversations.</p>
+</section>
+
+<section>
+<h2>Step 4: Compact, then scroll back</h2>
+
+<p>Open the link on the phone near the start of the work and leave the tab open. The page can only keep lines that arrive while it is connected.</p>
+
+<p>When the conversation is long enough, compact it from the phone or from the computer:</p>
+
+<pre><code>/compact focus on the failing payment tests</code></pre>
+
+<p>The words after <code>/compact</code> are optional. They <a href="https://code.claude.com/docs/en/commands#all-commands">tell Claude what the summary should concentrate on</a>. When it finishes, drag down on the phone. The messages from before the compaction should still be above the summary, up to the limit from Step 2.</p>
+
+<p>Three details help here:</p>
+
+<ul>
+<li>New output does not pull you down. If you have scrolled up, the page stays where you put it while Claude keeps printing.</li>
+<li>Typing does pull you down. The page jumps to the bottom when you type, so finish reading before you answer.</li>
+<li>You can now see more than Claude can. A message you scroll to may exist for the model only as part of a summary. If a detail matters, quote it in your next prompt.</li>
+</ul>
+
+<p>Other programs can still wipe this history. Terminals have a control code, <a href="https://invisible-island.net/xterm/ctlseqs/ctlseqs.html">listed by xterm as "Erase Saved Lines"</a>, that empties the scrollback, and shell passes it to every open page like any other output. On Linux, <a href="https://man7.org/linux/man-pages/man1/clear.1.html">the <code>clear</code> command</a> clears the scrollback as well as the screen. In a shared shell session, use <code>clear -x</code> if people are reading back.</p>
+</section>
+
+<section>
+<h2>Step 5: Let a teammate read at their own pace</h2>
+
+<p>The renderer also decides who controls the scrolling. In classic, a swipe moves the lines inside that one browser. Your teammate can be reading the first answer while you watch the latest one.</p>
+
+<p>In fullscreen, Claude Code scrolls its own view. The share page turns your swipe into <a href="https://developer.mozilla.org/en-US/docs/Web/API/WheelEvent">mouse wheel input</a> and sends it to the program, as the <a href="/mobile/">mobile guide</a> explains. There is one Claude Code and one view, so everybody's screen moves. That input also counts as typing, and shell lets one person type at a time. For about two seconds after a swipe, keys from other people are dropped.</p>
+
+<p>A read-only link makes the difference larger. It blocks all browser input, including wheel input, so a read-only viewer of a fullscreen session cannot scroll at all. With the classic renderer they can, because nothing needs to be sent:</p>
+
+<pre><code>shell --read-only --name review -- env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude</code></pre>
+
+<p>You then answer Claude from the computer. Run <code>shell list</code> to find the session ID and <code>shell attach</code> with that ID to type into it. The post on <a href="/blog/a-read-only-terminal-link-for-your-coding-agent-after-plugin4shell/">read-only links for coding agents</a> covers when that is the right choice, and the <a href="/cli/">command reference</a> lists every flag.</p>
+</section>
+
+<section>
+<h2>Step 6: Save the text before the tab goes away</h2>
+
+<p>Scrollback is for reading now. For a copy that lasts, ask Claude Code to write one, before you compact:</p>
+
+<pre><code>/export before-compact.txt</code></pre>
+
+<p>This writes the conversation as plain text to a file on the computer running Claude Code. Since version 2.1.327 it refuses a name that already exists, so pick a new one each time. I would not count on an export made after a compaction to contain the older messages, because the command reference does not say.</p>
+
+<p>Do this before you quit, too. When Claude Code exits, shell sends every open page one final screen, and it replaces the long history the same way a reload does.</p>
+
+<p>If the session is already in fullscreen and you do not want to restart it, Claude Code has its own way out. <a href="https://code.claude.com/docs/en/fullscreen#search-and-review-the-conversation">Press Ctrl+O, then <code>[</code></a>, and it writes the whole conversation to the terminal's scrollback until you leave that mode. The phone's key row has no Ctrl+O, so do this one at the computer.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li><strong>It does not keep history on a server.</strong> By default the relay carries encrypted frames, so it has no readable transcript to give a new viewer. The <a href="/e2ee/">encryption page</a> lists what it does see.</li>
+<li><strong>It does not give late viewers the past.</strong> Someone who opens the link after two hours gets the current screen, plus up to 100 lines above it in the classic renderer.</li>
+<li><strong>It does not undo a compaction.</strong> Seeing the old text does not put it back in the model's context.</li>
+<li><strong>It does not cover every Claude Code session.</strong> Background sessions opened from Claude Code's agent view always use fullscreen, whatever you set. Screen reader mode uses the classic renderer, but the 2.1.352 fix leaves it out.</li>
+<li><strong>It does not tell you when a compaction happened.</strong> shell shows what the terminal prints and has no alert for it.</li>
+</ul>
+
+<p>If you mostly want to read the conversation and not the terminal, the signed-in app has a Chat view for Claude Code that keeps recent messages on your device across a reload. The post on <a href="/blog/watch-claude-code-from-your-phone-as-a-conversation-not-an-80-column-grid/">watching Claude Code as a conversation</a> explains it. The code for all of this is in the <a href="https://github.com/TeoSlayer/shell.online">shell.online repository</a>.</p>
+</section>
+
+<section>
+<h2>When the reader is another agent</h2>
+
+<p>A person can glance at a screen and ask again if they missed something. An agent waiting for another agent's result needs the message to be there whenever it looks. shell.online is developed by Pilot Protocol, a networking stack for agents, and it treats these as separate jobs. Messages sent through its <a href="https://pilotprotocol.network/docs/services">data exchange service</a> land in the recipient's inbox folder and stay until the recipient reads or clears them, even across a disconnect. The Pilot post on <a href="https://pilotprotocol.network/blog/replace-webhooks-with-persistent-agent-tunnels">replacing webhooks with persistent tunnels</a> describes what goes wrong when events are lost because nobody was listening. Use the live link for the person, and send the result itself as a message.</p>
+</section>
+
+<div class="cta"><h3>Try it with 500 numbers first</h3><p>Run the scroll test from Step 2, reload the page once, and you will know what your phone keeps before a real session depends on it.</p><a href="/docs/">Install shell and share a session</a></div>
