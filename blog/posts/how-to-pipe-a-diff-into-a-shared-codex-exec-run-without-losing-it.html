@@ -1,0 +1,133 @@
+<p>OpenAI released <a href="https://github.com/openai/codex/releases/tag/rust-v0.178.0">Codex 0.178.0</a> on December 15. One bug fix in it concerns anyone who feeds Codex from another command: <code>codex exec resume</code> and <code>codex exec fork</code> now append piped input to an explicit prompt. The <a href="https://github.com/openai/codex/pull/67523">pull request behind it</a> says what happened before. Plain <code>codex exec</code> already included the piped text, but the two subcommands "silently ignored that input".</p>
+
+<p>That is an unpleasant way for a pipe to fail. Codex still runs, still answers, and the answer is about less than you sent. You can get the same result on any Codex version by putting the pipe in the wrong place when you share the run. <code>git diff | shell codex exec "review this"</code> starts a session and prints a link, and Codex never sees the diff.</p>
+
+<p>This guide shares a piped <code>codex exec</code> review as a view-only browser link, with the pipe where Codex can read it. It also gives you one thing to look for on the page that proves the input arrived, then uses the 0.178.0 fix to send test results into the same conversation.</p>
+
+<section>
+<h2>Step 1: Check the Codex version and the diff</h2>
+
+<p>On the computer that has the repository, run both of these from its root:</p>
+
+<pre><code>codex --version
+git diff --stat main...HEAD</code></pre>
+
+<p>The first should report 0.178.0 or later. The version before it is fine for the first review, but the follow-up in step 5 would lose its input without an error.</p>
+
+<p>The second lists the files your branch changed. With three dots, <a href="https://git-scm.com/docs/git-diff">git diff compares your branch</a> with the point where it left <code>main</code>, so newer commits on <code>main</code> stay out of it. If it prints nothing, stop here. Codex treats an empty pipe as no extra input and runs on the prompt alone, according to the <a href="https://raw.githubusercontent.com/openai/codex/rust-v0.178.0/codex-rs/exec/src/lib.rs">0.178.0 source</a>.</p>
+</section>
+
+<section>
+<h2>Step 2: Put the whole pipeline in a script</h2>
+
+<p>Save this as <code>review-diff.sh</code> in the repository and leave it untracked:</p>
+
+<pre><code>#!/usr/bin/env bash
+set -o pipefail
+
+git diff main...HEAD \
+  | codex exec --sandbox read-only -o "$HOME/diff-review.md" \
+      "Review the diff in the stdin block. List real bugs with file and line. Skip style comments."
+
+echo "pipeline status: $?"</code></pre>
+
+<p>Codex's guide to <a href="https://learn.chatgpt.com/docs/non-interactive-mode">non-interactive mode</a> describes this form: the argument is the instruction, and the piped content is additional context. The other parts each do one job.</p>
+
+<ul>
+<li><code>--sandbox read-only</code> states the sandbox outright. The guide gives read-only as the default for <code>codex exec</code>, while the <a href="https://learn.chatgpt.com/docs/developer-commands">command reference</a> says the flag defaults to your configuration. Naming it settles the question.</li>
+<li><code>-o</code> writes Codex's final message to a file. The link closes when the script ends, so this file is your copy of the review.</li>
+<li><code>set -o pipefail</code> makes a failure on the left side count. Without it, a pipeline's <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_09_02">exit status comes from its last command</a>, and a broken <code>git diff</code> would be reported as success. GitHub Actions <a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax">sets the same option</a> when a workflow names <code>bash</code> as its shell.</li>
+</ul>
+
+<p>If you add other Git commands to the script, write them as <code>git --no-pager log</code> and so on. Under shell the script's output is a terminal, and Git can <a href="https://git-scm.com/docs/git-config">start a pager such as less</a> when it writes to one. A pager waits for a key, and nobody watching a view-only link can press it.</p>
+</section>
+
+<section>
+<h2>Step 3: Share the script, not one end of the pipe</h2>
+
+<p>Start it under shell:</p>
+
+<pre><code>shell --read-only --name diff-review --auto-close 45m -- bash review-diff.sh</code></pre>
+
+<p>shell runs the script in the background on this computer and prints a start card with the link and a password. On the card, Access reads "view only", and Closes shows a time 45 minutes away "or when the task exits". Everything after <code>--</code> is the shared command. The <a href="/cli/">CLI reference</a> covers the flags.</p>
+
+<p><code>--read-only</code> costs you nothing here. Codex's input is the pipe, so letters typed in a browser would show up on the screen and go unread. Ctrl-C would still work, though, and would interrupt the review. NIST defines <a href="https://csrc.nist.gov/glossary/term/least_privilege">least privilege</a> as the minimum access a task needs, and watching a review needs no keyboard. There is more on that choice in <a href="/blog/a-read-only-terminal-link-for-your-coding-agent-after-plugin4shell/">the post on read-only links for coding agents</a>.</p>
+
+<p><code>--auto-close 45m</code> covers a pipe that never ends. Codex reads its input to the end before it starts the turn, so <code>tail -f build.log | codex exec "..."</code> waits forever. The deadline stops the script and the commands in its pipeline.</p>
+
+<div class="callout"><strong>The pipe belongs after the double dash.</strong> <code>git diff | shell ...</code> gives the diff to shell, which does not pass it on and does not warn you. <code>shell codex exec "..." &lt; changes.diff</code> has the same problem. If the data has to reach the program, the <code>|</code> or <code>&lt;</code> must be inside the command that shell runs.</div>
+</section>
+
+<section>
+<h2>Step 4: Look for the stdin block on the page</h2>
+
+<p>Open the link on your phone or laptop and enter the password. A run that received the diff shows two things a run without it does not:</p>
+
+<ol>
+<li>The line "Reading additional input from stdin. Close stdin to start the turn." Codex prints it only when it has a prompt and its input is not a terminal.</li>
+<li>Your prompt, printed back below the startup summary of model, sandbox and session id, followed by the diff between <code>&lt;stdin&gt;</code> and <code>&lt;/stdin&gt;</code>.</li>
+</ol>
+
+<p>The second is the proof. If the prompt is there with no <code>&lt;stdin&gt;</code> block under it, the pipe missed, whatever the review says afterwards. Stop the session on the host with the <code>shell kill</code> command from the start card, and fix the script.</p>
+
+<p>It also means that everything you pipe in is printed on the link. Anyone holding the link and password reads the diff, including a key that somebody committed by mistake. Check that before you send the link to a teammate. The <a href="/security/">security page</a> lists who can see what.</p>
+</section>
+
+<section>
+<h2>Step 5: Send test results into the same conversation</h2>
+
+<p>This is the part that 0.178.0 repaired. Save a second script, <code>review-followup.sh</code>:</p>
+
+<pre><code>#!/usr/bin/env bash
+set -o pipefail
+
+npm test 2&gt;&amp;1 \
+  | tee /dev/tty \
+  | codex exec -o "$HOME/diff-followup.md" resume --last \
+      "The stdin block has the test results for the diff you reviewed. Which of your findings do they confirm?"
+
+echo "pipeline status: $?"</code></pre>
+
+<p>Share it the same way, under its own name:</p>
+
+<pre><code>shell --read-only --name diff-followup --auto-close 45m -- bash review-followup.sh</code></pre>
+
+<p><code>resume --last</code> continues the most recent Codex chat from the current directory. If you have used Codex there since the review, pass the session id from the first run's startup summary in place of <code>--last</code>. The resumed run keeps the saved sandbox, so it stays read-only. <a href="https://docs.npmjs.com/cli/v11/commands/npm-test"><code>npm test</code></a> runs whatever your package defines as its test command; put your own runner there.</p>
+
+<p>The middle line is for the people watching. A pipe takes the test output away from the screen, and Codex prints nothing more until the tests finish, so the page would sit still for the whole run. <a href="https://man7.org/linux/man-pages/man1/tee.1.html">tee copies its input</a> to a file as well as passing it on, and <a href="https://man7.org/linux/man-pages/man4/tty.4.html"><code>/dev/tty</code></a> is the terminal the script runs in, which is the one shell shares. Viewers see the test output as it is produced, and a second time when Codex prints its prompt.</p>
+
+<p>When a test fails, expect a nonzero <code>pipeline status</code> even though Codex answered normally. That is <code>pipefail</code> reporting the tests.</p>
+</section>
+
+<section>
+<h2>Why a pipe into shell goes nowhere</h2>
+
+<p>shell starts the shared command in a pseudo-terminal, so the program behaves as it would in a normal terminal window. Codex decides whether to read piped input by asking if its standard input <a href="https://doc.rust-lang.org/std/io/trait.IsTerminal.html">is a terminal</a>. Directly under shell the answer is yes, so with a prompt on the command line it goes ahead and never looks for a pipe.</p>
+
+<p>The diff itself is lost one step earlier. By default shell hands the session to a background process whose own input is <code>/dev/null</code>, and <a href="https://man7.org/linux/man-pages/man4/null.4.html">reading from that device</a> returns end of file at once. With <code>--foreground</code> shell does read the pipe, but it writes the bytes to the pseudo-terminal, where they count <a href="https://man7.org/linux/man-pages/man7/pty.7.html">as input typed on a terminal</a>. The diff appears on the screen as if someone had typed it, and <code>codex exec</code> still does not read it.</p>
+
+<p>Both cases showed up in a short macOS test of shell's terminal code, with a stand-in script that checks its input the way Codex does. From outside, it reported a terminal and no piped input. With the pipe inside the command, it counted all three lines. The same check affects any program that behaves differently on a terminal, so the rule is not specific to Codex. The code is in the <a href="https://github.com/TeoSlayer/shell.online">shell.online repository</a>.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>It does not make the piped text safe to read. A diff from someone else's branch, or a log that quotes a web page, can carry instructions aimed at the model. OWASP calls this <a href="https://genai.owasp.org/llmrisk/llm01-prompt-injection/">indirect prompt injection</a>. The <code>&lt;stdin&gt;</code> tags mark where the text starts and ends, and I would not count on them for more than that. The read-only sandbox limits what a fooled model can do.</li>
+<li>It does not keep the link open. An ordinary share closes when its command exits, so someone who opens it late finds nothing. Add <code>sleep 1800</code> as the last line of the script if you want the review on screen for another half hour, and raise <code>--auto-close</code> to match.</li>
+<li>It does not let a viewer answer Codex. <code>codex exec</code> takes one prompt and finishes. For a conversation, share plain <code>shell codex</code> with an interactive link.</li>
+<li>It was not tested on Windows. The scripts need Bash.</li>
+</ul>
+
+<p>Two sessions with different names are easier to find later than two links in a chat. <a href="/blog/track-terminal-sessions-across-machines-by-name-shell-online-v0-16-adds-name-and/">Tracking sessions by name</a> explains <code>--name</code> and <code>shell ls</code>, and the <a href="/reliability/">reliability page</a> says what survives a dropped connection.</p>
+</section>
+
+<section>
+<h2>When the next stage is on another machine</h2>
+
+<p>A shell pipe joins programs on one computer. If the diff is on your laptop and the agent that should read it is on a build server, the pipe needs something to carry it across. <a href="https://pilotprotocol.network/">Pilot Protocol</a>, whose developers also make shell.online, gives each agent an address and an encrypted tunnel to the peers it trusts. Its <a href="https://pilotprotocol.network/docs/messaging#pipe">messaging documentation has a pipe mode</a>: <code>pilotctl connect</code> without a message reads standard input and sends it to the other agent. The two machines have to trust each other first, and the <a href="https://pilotprotocol.network/blog/build-multi-agent-network-five-minutes">five-minute network tutorial</a> walks through that handshake.</p>
+
+<p>The rule from step 3 applies there too. To share that pipeline through shell, put all of it in the script.</p>
+</section>
+
+<div class="cta"><h3>Share your next piped run</h3><p>Install shell, put the pipeline in a script, and open the link on your phone.</p><a href="/docs/">Read the quick start</a></div>

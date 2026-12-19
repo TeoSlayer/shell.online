@@ -1,0 +1,78 @@
+<p>OpenCode 2.4.3, <a href="https://github.com/anomalyco/opencode/releases/tag/v2.4.3">published on GitHub on 29 November 2026</a>, adds Find in session to the terminal interface. It sits behind an experiment for now. Once you turn it on, <code>/find</code>, <code>&lt;leader&gt;f</code> or <code>super+f</code> puts a find bar where the prompt was and searches the open conversation as you type. The <a href="https://github.com/anomalyco/opencode/pull/64870">pull request that added it</a>, merged on 27 November, closes <a href="https://github.com/anomalyco/opencode/issues/4714">a feature request</a> for searching the session that was opened in November 2025.</p>
+<p>This matters if you watch an agent from anywhere but its own terminal. OpenCode draws a full-screen interface, and a browser looking at it holds the current screen and nothing above it, so there is nothing older for the browser to search. shell.online's own <a href="https://github.com/TeoSlayer/shell.online/releases/tag/v0.24.0">0.24.0 release notes</a> describe it plainly: what a viewer of a full-screen agent held was "one screenful of a projection: history was gone". To find where the agent named a file an hour ago, the search has to run inside OpenCode.</p>
+<p>A test run is the opposite case. Its output scrolls, and the browser keeps what scrolled past. This guide starts OpenCode with Find in session turned on behind a <a href="https://github.com/TeoSlayer/shell.online">shell.online</a> link, searches the conversation from a phone with <code>/find</code>, runs the tests in a second session, and searches that log with the browser's own search. Then it says where each search stops.</p>
+
+<section>
+<h2>Why the browser cannot search OpenCode's history</h2>
+<p>OpenCode 2.4.3 builds its interface on OpenTUI and <a href="https://raw.githubusercontent.com/anomalyco/opencode/v2.4.3/package.json">pins version 0.9.9</a>. In that version's <a href="https://raw.githubusercontent.com/anomalyco/opentui/v0.9.9/packages/core/src/renderer.ts">renderer source</a>, the screen mode defaults to <code>"alternate-screen"</code>, and OpenCode's app code creates its renderer without choosing another mode. The alternate screen is the second buffer a terminal keeps for full-screen programs, switched on with mode 1049 in the <a href="https://invisible-island.net/xterm/ctlseqs/ctlseqs.html">xterm control sequences</a>; the <a href="https://man7.org/linux/man-pages/man5/terminfo.5.html">terminfo manual</a> names the strings that start and end such programs <code>smcup</code> and <code>rmcup</code>. A program on it repaints a fixed grid, and lines do not scroll off the top into history.</p>
+<p>The browser side follows the same rule. In xterm.js, the <a href="https://xtermjs.org/docs/api/terminal/interfaces/ibuffernamespace/">active buffer</a> is either the normal one or the alternate one. Refstream, the experimental renderer shell offers next to xterm.js, searches that active buffer: the code shell ships under <code>web/vendor/refstream</code> passes <code>buffer.active</code> to its search. While OpenCode is open, the active buffer is the alternate screen, so a browser search finds what is on screen and nothing else.</p>
+<p>A browser that opens the link late gets no more. The shell host keeps a model of the screen in memory with up to 100 lines of scrollback and sends that rebuilt screen to new viewers. For a full-screen program, that model holds one screen. Nothing is stored on the server either. The browser receives the terminal over a <a href="https://www.rfc-editor.org/rfc/rfc6455">WebSocket</a> whose payload is encrypted end to end, as the <a href="/e2ee/">encryption page</a> explains, and <code>shell help start</code> lists what is published: the share URL, the command name, the host name and the timing. "Never the terminal contents."</p>
+</section>
+
+<section>
+<h2>Step 1: Start OpenCode with Find in session turned on</h2>
+<p>OpenCode reads terminal settings from <code>~/.config/opencode/cli.json</code>, and its <a href="https://opencode.ai/docs/cli/config">CLI settings page</a> lists an <code>experimental</code> object that maps feature IDs to true or false. The feature ID is <code>session-find</code>. The same page documents <code>OPENCODE_CLI_CONFIG_CONTENT</code>, which merges inline JSON over <code>cli.json</code> for as long as the variable is set. That is the way to try the experiment for one run without editing your settings file:</p>
+<pre><code>shell --name refactor -- env OPENCODE_CLI_CONFIG_CONTENT='{"experimental":{"session-find":true}}' opencode</code></pre>
+<p><code>--name refactor</code> labels the session in <code>shell list</code> and the web app. Everything after <code>--</code> is the command, and the <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/env.html">POSIX env utility</a> sets the variable for OpenCode alone. shell starts the command in the background, prints a link, a ten-character session password and a QR code that carries both, and gives you your prompt back while OpenCode keeps running.</p>
+<p>To keep the experiment on for every run, add <code>"experimental": {"session-find": true}</code> to <code>cli.json</code> instead. The docs say valid edits reload while the interface is running, and they also say experiments may change or be removed.</p>
+<pre><code>shell list</code></pre>
+<p>This prints the active shares on this machine with their uptime. Note the ID of <code>refactor</code>; <code>shell attach</code> and <code>shell kill</code> take it.</p>
+</section>
+
+<section>
+<h2>Step 2: Open the session on your phone and run /find</h2>
+<p>Scan the QR code with the phone. It carries the link and the password, so the session opens without typing either. Then type <code>/find</code> into OpenCode with the phone keyboard and press return. The find bar replaces the prompt row. Type a word and the matches update as you type, with a counter such as <code>3/12</code>, or <code>0/0</code> when nothing matches. The match is plain text and ignores case.</p>
+<p>The pull request lists the keys. Enter or the down arrow goes to the next match, and shift+enter or the up arrow goes to the previous one, wrapping at either end. Escape closes the bar and clears the highlights. A phone keyboard has no escape or arrow keys, so use the key bar the viewer shows on narrow or touch screens. Each jump scrolls OpenCode's own view so the current match sits in the middle, and that is what the phone shows.</p>
+<p>OpenCode's <a href="https://opencode.ai/docs/cli/keybinds">keybinds page</a> lists <code>session.find</code> as <code>&lt;leader&gt;f,super+f</code>, and the leader defaults to <code>ctrl+x</code>. I would type <code>/find</code> at the laptop too when you rejoin with <code>shell attach</code>, since shell claims Ctrl-X followed by D for detaching.</p>
+<p>The find bar is part of OpenCode's screen, so everyone watching the link sees it open and sees the view jump. On an interactive link, anyone with the password can also type into it. If a teammate should only watch, give them a <code>--read-only</code> session, as the <a href="/security/">security page</a> describes.</p>
+</section>
+
+<section>
+<h2>Step 3: Run the tests in a session of their own</h2>
+<p>Find in session searches prompts and assistant text in the messages OpenCode has loaded. The pull request is explicit that it skips reasoning, tool output and older history. When OpenCode runs your test suite through its shell tool, the failure lines are tool output, and <code>/find</code> will not reach them.</p>
+<p>So run the suite yourself, in a second session, where its output scrolls on the normal screen:</p>
+<pre><code>shell --name tests -- npm test</code></pre>
+<p>This prints a second link and password. Swap <code>npm test</code> for whatever runs your suite. The session closes when the command exits, and <code>shell list</code> shows it while it runs.</p>
+<p>Lines that scroll off the top land in the browser's scrollback. The viewer keeps 3,000 lines when the page matches <code>(max-width: 760px), (pointer: coarse)</code> and 10,000 otherwise. A touchscreen is a coarse <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/@media/pointer">pointer</a>, so a phone gets 3,000.</p>
+</section>
+
+<section>
+<h2>Step 4: Switch the phone to Refstream and search the log</h2>
+<p>Open the <code>tests</code> link on the phone before the run gets long. Tap Controls, the button with a sliders icon among the session's buttons. On a screen 480 pixels wide or less it shows only the icon, and it hides while the phone keyboard is open, so close the keyboard first. Under Renderer, choose <code>Refstream (unstable alpha)</code>. The view reopens with the new renderer, and the choice is saved for that browser. The <a href="/refstream/">Refstream page</a> says switching changes only the browser view: it does not restart the process, change encryption or grant extra permissions. This build ships <a href="https://github.com/TeoSlayer/refstream.js/releases/tag/v0.1.0-alpha.5">Refstream v0.1.0-alpha.5</a>.</p>
+<p>Refstream adds a small toolbar. Its Find button opens a field that reads "Find in output" until you type. In the vendored code, a query can be up to 512 characters, matching ignores case unless you press the <code>Aa</code> button, and the search stops collecting at 1,000 matches. The counter reads like <code>4 / 37</code>, with a plus sign after 1000 at the limit. Enter or the down arrow goes to the next match, shift+enter or the up arrow to the previous one, and each match is scrolled to about a third of the way down. Escape or the close button ends the search, and "Back to live" returns to the newest output.</p>
+<div class="callout"><p><strong>Switch renderers before you need the search.</strong> Changing the renderer reloads the page, and in the Refstream page's words a reload "re-syncs from the host's live screen". That is the host's rebuilt screen with up to 100 lines of scrollback, so whatever had scrolled further up is gone from that browser. If the failure you want is 2,000 lines back, switching now will not bring it back. Choose Refstream on the phone first, then start the run.</p></div>
+</section>
+
+<section>
+<h2>Step 5: Keep a copy for anything older</h2>
+<p>For a long run you will search later, write the log to disk as well. The <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tee.html">POSIX tee utility</a> copies its input to a file and to its output:</p>
+<pre><code>shell --name tests -- sh -c 'npm test 2&gt;&amp;1 | tee test.log'</code></pre>
+<p><code>test.log</code> in the working directory gets all of it. In this form the session's exit status is tee's, not the test runner's. To search the file from the phone, start a plain shell with no command and search it with <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html">grep</a>:</p>
+<pre><code>shell --name logs</code></pre>
+<p>Open that link, then type into it:</p>
+<pre><code>grep -n -i 'timeout' test.log</code></pre>
+<p><code>-n</code> prints line numbers and <code>-i</code> ignores case. A plain shell session runs until you exit it, so close it when you are done.</p>
+<p>When you are finished with OpenCode, <code>shell kill -- &lt;ID&gt;</code> stops the process and closes its link.</p>
+<p>Refstream's menu also has "Download output", which saves what the browser retained as a text file. The Refstream page warns that the export is a separate copy you must protect.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+<ul>
+<li>It does not let the browser search OpenCode's history. Refstream's search covers the active buffer, and for a full-screen program that is one screen. Only <code>/find</code> reaches the conversation.</li>
+<li><code>/find</code> does not search tool output, reasoning or history OpenCode has not loaded. The pull request also says tables are counted but not highlighted yet. It is an experiment, and the setting may change.</li>
+<li>Neither search reaches across sessions. With a linked account, <code>shell ls</code> lists your open sessions on every machine, but not what is in them.</li>
+<li>Refstream is an alpha. The page says it does not implement every xterm behavior or addon. If a program draws wrongly, switch back to xterm.js under Controls.</li>
+<li>The phone's search is yours alone. A teammate on the same link sees nothing of it, while OpenCode's find bar is on everyone's screen.</li>
+<li>Nothing here alerts you when a test fails. You find the line when you look.</li>
+<li>I checked the viewer and Refstream code shipped in the repository and OpenCode's source at the v2.4.3 tag. I did not run OpenCode on a phone for this guide, so the screen you see may differ in detail.</li>
+</ul>
+<p>The <a href="/mobile/">mobile guide</a> covers the phone view in general, the <a href="/cli/">CLI reference</a> lists every flag used above, and the <a href="/docs/">docs</a> cover the rest. For how a phone shows an agent's grid in the first place, see <a href="/blog/watch-a-coding-agent-remotely-without-shrinking-its-terminal-shell-online-v0-23/">how the host keeps its grid while each viewer lays out its own view</a>. For a job that only prints a log, see <a href="/blog/a-read-only-terminal-link-for-a-training-run-you-check-from-your-phone/">a read-only link for a training run</a>.</p>
+</section>
+
+<section>
+<h2>Where Pilot Protocol fits</h2>
+<p>Searching a log is how you find out after the fact. To hear about a result as it happens, it has to travel as an event rather than as a line on a screen. <a href="https://pilotprotocol.network/">Pilot Protocol</a>, the networking stack for autonomous agents whose team builds shell.online, has that built in. Its <a href="https://pilotprotocol.network/docs/pubsub">pub/sub documentation</a> says every daemon runs an event stream broker, and an agent can publish a short message such as <code>pilotctl publish other-agent status --data "processing complete"</code> to every subscriber of that topic. The same page notes the limit: a subscription lasts as long as its connection. For one-to-one messages and files, the <a href="https://pilotprotocol.network/docs/messaging">messaging docs</a> cover the inbox.</p>
+</section>
+
+<div class="cta"><h3>Search the session you are watching</h3><p>Install shell, start OpenCode with Find in session turned on, and put your test run in a session of its own. The source is on GitHub.</p><a href="https://github.com/TeoSlayer/shell.online#get-started">Get shell.online on GitHub</a></div>
