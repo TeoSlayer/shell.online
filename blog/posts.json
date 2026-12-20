@@ -1,5 +1,22 @@
 [
   {
+    "slug": "how-to-sign-in-to-an-mcp-server-when-claude-code-runs-on-another-computer",
+    "title": "How to Sign In to an MCP Server When Claude Code Runs on Another Computer",
+    "description": "Claude Code 2.1.353 asks you to confirm MCP sign-ins. Finish one from a laptop when the session runs elsewhere, and keep others on the link from finishing it for you.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "mcp",
+      "oauth",
+      "remote-access",
+      "terminal-sharing"
+    ],
+    "iso_date": "2026-12-20",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-sign-in-to-an-mcp-server-when-claude-code-runs-on-another-computer.webp"
+  },
+  {
     "slug": "how-to-scroll-back-past-a-compaction-in-a-shared-claude-code-session",
     "title": "How to Scroll Back Past a Compaction in a Shared Claude Code Session",
     "description": "Claude Code 2.1.352 keeps messages on screen after /compact. Set up a shared session you can scroll back through on a phone, and save the text before the tab closes.",
