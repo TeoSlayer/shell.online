@@ -1,0 +1,134 @@
+<p>On December 18, OpenCode published <a href="https://github.com/anomalyco/opencode/releases/tag/v2.6.4">version 2.6.4</a>, and one line in its release notes changes what a command the agent runs can learn about its surroundings. Commands that OpenCode runs through a pipe now start with a fixed set of non-interactive defaults: <code>TERM=dumb</code>, <code>NO_COLOR=1</code>, an empty <code>COLORTERM</code>, <code>cat</code> as the pager for git and the GitHub CLI, <code>GIT_TERMINAL_PROMPT=0</code>, <code>GIT_EDITOR=false</code>, <code>DEBIAN_FRONTEND=noninteractive</code>, and quiet settings for Cargo and pip. <a href="https://github.com/anomalyco/opencode/pull/72433">Pull request 72433</a> explains the old behavior: those commands got <code>TERM=xterm-256color</code> and inherited <code>COLORTERM</code> and <code>PAGER</code>, so tools printed color codes and progress bars into captured output, or waited for a pager, an editor or a prompt that nobody could answer. Interactive terminals inside OpenCode keep <code>xterm-256color</code>.</p>
+
+<p>The change is a reminder that a program learns where it is running from its environment. A tool cannot see whether a person reads its output, or whether that person is on a phone in another room. It can only read variables. That matters more than usual when the terminal is shared with shell.online, because anything a script prints reaches every browser that has the link open.</p>
+
+<p>This guide shows the variables shell sets for the program it shares, how to write a script that masks a secret when it finds them, and which of them still reach a command that OpenCode runs inside a shared session. I ran the shell steps on macOS with a build of the current source pointed at a local test relay instead of shell.online. For the files involved, that source matches the v0.25.0 release.</p>
+
+<section>
+<h2>Step 1: See what shell puts in the environment</h2>
+
+<p>Start a shared shell that stays attached to the terminal you are in, so you can type in it locally:</p>
+
+<pre><code>shell --foreground --name env-check</code></pre>
+
+<p>With no command, shell starts the program named in your <code>SHELL</code> variable, or <code>/bin/sh</code> if that is empty. It prints a browser link and a ten-character password, and <code>--foreground</code> keeps the session attached here instead of moving it to the background. Inside it, run:</p>
+
+<pre><code>env | grep -E '^(TERM|COLORTERM|COLORFGBG|SHELL_ONLINE)=' | sort</code></pre>
+
+<p>It prints four lines:</p>
+
+<pre><code>COLORFGBG=15;0
+COLORTERM=truecolor
+SHELL_ONLINE=1
+TERM=xterm-256color</code></pre>
+
+<p>All four come from one function, <code>terminalEnvironment</code>, in <a href="https://github.com/TeoSlayer/shell.online/blob/v0.25.0/cmd/shell/session_unix.go">session_unix.go</a>. POSIX describes <a href="https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html#tag_08_03"><code>TERM</code></a> as the terminal type that output should be prepared for. shell sets it to <code>xterm-256color</code> whatever your own terminal reports: I started the test with <code>TERM=xterm-kitty</code> in the environment, and the shared program still saw <code>xterm-256color</code>. The share page's terminal view is built on <a href="https://github.com/xtermjs/xterm.js">xterm.js</a>. <code>COLORTERM=truecolor</code> tells programs that 24-bit color works. <code>COLORFGBG=15;0</code> is an older convention for white text on a black background, and Vim, for one, reads it to <a href="https://vimhelp.org/options.txt.html#%27background%27">pick a dark background</a>. <code>SHELL_ONLINE=1</code> is shell's own marker, and the rest of this guide relies on it.</p>
+
+<p>The same function also takes variables out. It removes the ones shell uses to talk to its own background process, and the session name, origin, command and password that a launch from the web app hands to the wrapper. A comment in the code gives the reason: left in place, a <code>shell</code> started inside the shared program read them as its own and reused the parent's password. In my test, a session started with <code>SHELL_ONLINE_SESSION_NAME=parent</code> showed that variable as unset inside. The post on <a href="/blog/end-to-end-encrypted-terminal-sharing-has-a-second-secret-on-the-host-shell-onli/">the second secret on the host</a> covers how that password reaches the child.</p>
+
+<p>Everything else passes through untouched, including <code>PATH</code> and any API keys you exported. A plain <code>env</code> in a shared terminal therefore shows those keys to everyone watching. Type <code>exit</code> to end the shell, which also closes the link.</p>
+
+<p>The file is called session_unix.go, but it has no build constraint, and the Windows code in process_windows.go hands the same list to ConPTY. I ran the checks on macOS only. The <a href="/platforms/">platforms page</a> lists what shell supports on each system.</p>
+</section>
+
+<section>
+<h2>Step 2: Make a script mask a secret when it is shared</h2>
+
+<p>The quickest check works at any prompt:</p>
+
+<pre><code>echo "${SHELL_ONLINE:-not shared}"</code></pre>
+
+<p>It prints <code>1</code> inside a session and <code>not shared</code> in a plain terminal. The <code>${parameter:-word}</code> form is <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_06_02">POSIX parameter expansion</a>: it uses the word when the variable is unset or empty, so the line behaves the same in sh, bash and zsh.</p>
+
+<p>Now put the check where a secret would otherwise reach the screen. Save this as <code>show-db-url.sh</code> and make it executable with <code>chmod +x show-db-url.sh</code>:</p>
+
+<pre><code>#!/bin/sh
+url="${DATABASE_URL:?set DATABASE_URL first}"
+if [ "${SHELL_ONLINE:-}" = 1 ]; then
+  printf '%s\n' "$url" | sed -E 's#(://[^:/@]*:)[^@]*@#\1****@#'
+else
+  printf '%s\n' "$url"
+fi</code></pre>
+
+<p>The first line stops the script with that message if <code>DATABASE_URL</code> is missing. The test compares the marker with <code>1</code>, so an unset marker counts as not shared. The <code>sed</code> expression keeps the user name and replaces everything between the colon after it and the <code>@</code> sign.</p>
+
+<p>Try it in a plain terminal first, with an invented address:</p>
+
+<pre><code>export DATABASE_URL='postgres://app:hunter2-example@db.example.internal:5432/app'
+./show-db-url.sh</code></pre>
+
+<p>It prints the whole address. Then start a shared shell from the same terminal, so it inherits the variable, and run the script there:</p>
+
+<pre><code>shell --foreground --name db-check
+./show-db-url.sh</code></pre>
+
+<p>Inside the session it prints <code>postgres://app:****@db.example.internal:5432/app</code>. That is the line your viewers see.</p>
+
+<p>Masking is one choice. For a script that should not run at all where others can watch, refuse and say why:</p>
+
+<pre><code>if [ "${SHELL_ONLINE:-}" = 1 ] &amp;&amp; [ "${ALLOW_SHARED:-}" != 1 ]; then
+  echo "This terminal is shared through shell.online. Set ALLOW_SHARED=1 to run anyway." &gt;&amp;2
+  exit 1
+fi</code></pre>
+
+<p>Both patterns follow the <a href="https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html">OWASP Secrets Management Cheat Sheet</a>, which says secrets should never be logged and calls for masking or encryption to prevent it. MITRE files the failure as <a href="https://cwe.mitre.org/data/definitions/532.html">CWE-532</a>, sensitive information written to a log file, and a shared screen behaves like a log that other people read as it is written. The same cheat sheet advises against passing secrets through environment variables where you can avoid it, because child processes inherit them. In a shared session, every program you start is such a child.</p>
+</section>
+
+<section>
+<h2>Step 3: Check what an agent's commands inherit</h2>
+
+<p>Now run OpenCode as the shared program:</p>
+
+<pre><code>shell --name oc-env opencode</code></pre>
+
+<p>Open the link, and ask OpenCode in plain words to run this command and show you the output:</p>
+
+<pre><code>env | grep -E '^(TERM|COLORTERM|NO_COLOR|SHELL_ONLINE|OPENCODE_TERMINAL)=' | sort</code></pre>
+
+<p>Going by the code in pull request 72433, OpenCode 2.6.4 or later should report:</p>
+
+<pre><code>COLORTERM=
+NO_COLOR=1
+OPENCODE_TERMINAL=1
+SHELL_ONLINE=1
+TERM=dumb</code></pre>
+
+<p>Two environments are now in play. OpenCode itself is the program shell wraps, so it sees <code>xterm-256color</code> and draws its interface for the browser. The commands it runs through a pipe get OpenCode's defaults on top. <code>TERM=dumb</code> and an empty <code>COLORTERM</code> tell them there is no terminal. <code>NO_COLOR=1</code> follows the <a href="https://no-color.org/">NO_COLOR convention</a>, under which a tool that colors its output by default should stop when the variable is present and not empty. <a href="https://git-scm.com/docs/git#Documentation/git.txt-GITTERMINALPROMPT"><code>GIT_TERMINAL_PROMPT</code></a> set to false keeps git from asking for HTTP credentials. The GitHub CLI reads its pager from <a href="https://cli.github.com/manual/gh_help_environment"><code>GH_PAGER</code></a>. Debian's debconf reads <a href="https://manpages.debian.org/bookworm/debconf-doc/debconf.7.en.html"><code>DEBIAN_FRONTEND</code></a> to pick a frontend, and the noninteractive one uses the default answer for every question. Cargo reads <a href="https://doc.rust-lang.org/cargo/reference/config.html#termprogresswhen"><code>CARGO_TERM_PROGRESS_WHEN</code></a>, and pip takes any of its options from a <a href="https://pip.pypa.io/en/stable/topics/configuration/#environment-variables"><code>PIP_</code> variable</a>, so <code>PIP_NO_INPUT=1</code> works like <code>--no-input</code>.</p>
+
+<p><code>SHELL_ONLINE</code> is not on OpenCode's list. The pull request says local sessions keep the rest of their environment, naming <code>PATH</code>, virtual environments and credentials, and merges the defaults over it. So the marker survives, and the script from Step 2 still masks the address when the agent runs it. That matters because OpenCode shows a command's captured output in its own interface, which is the screen your viewers are reading.</p>
+
+<p>I did not run OpenCode for this guide. I reproduced its override inside a shell session with <code>env TERM=dumb NO_COLOR=1 COLORTERM= sh -c 'env'</code>, and <code>SHELL_ONLINE=1</code> came through next to <code>TERM=dumb</code>. If you run a different agent, send the same <code>env</code> line through it before you rely on the marker. The <a href="/agents/">agents page</a> lists the ones shell starts by name.</p>
+
+<div class="callout">
+<p><strong>sudo drops the marker.</strong> By default sudo runs a command in a minimal environment. The <a href="https://www.sudo.ws/docs/man/sudoers.man/">sudoers manual</a> says <code>env_reset</code> keeps only <code>TERM</code>, <code>PATH</code>, <code>HOME</code>, <code>MAIL</code>, <code>SHELL</code>, <code>LOGNAME</code>, <code>USER</code>, the <code>SUDO_</code> variables and whatever <code>env_keep</code> lists, and that the flag is on by default. A script run with sudo inside a share still sees <code>TERM=xterm-256color</code> but no <code>SHELL_ONLINE</code>, and behaves as if nobody were watching. <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/env.html"><code>env -i</code></a> does the same: in my test it printed <code>not shared</code> inside a session. If your policy allows it, <a href="https://www.sudo.ws/docs/man/sudo.man/"><code>sudo --preserve-env=SHELL_ONLINE</code></a> passes the marker on.</p>
+</div>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>The marker says the process descends from a shell session. It does not say whether anyone has the link open, whether the link is <a href="/blog/a-read-only-terminal-link-for-your-coding-agent-after-plugin4shell/">read-only</a>, or how many people are watching. The environment does not change when a viewer joins or leaves.</li>
+<li>It is a hint, not a security boundary. Any process can remove it with <code>env -u SHELL_ONLINE</code> or set it by hand. A script has to choose to check it, and one that does not will print what it prints.</li>
+<li>shell does not read the output. It does not recognize secrets or mask them on the way to the browser.</li>
+<li>Text that was printed stays in each viewer's scrollback. <code>shell password rotate &lt;ID&gt;</code> changes the password and the link's salt and disconnects current viewers, but it does not take back what they already saw.</li>
+<li>It does not reach programs started outside the session: a cron job, a service, a command on another machine over SSH. According to the pull request, OpenCode's remote and workspace targets get only its explicit defaults, without the host environment, so the marker does not reach them either.</li>
+<li>I tested the shell side on macOS only, and I read OpenCode's side from its source rather than running it.</li>
+</ul>
+
+<p>The <a href="/security/">security page</a> sets out what shell protects, and <a href="/cli/">the command reference</a> lists shell's flags. For an agent that runs without approval prompts, the guide on <a href="/blog/how-to-watch-a-coding-agent-remotely-after-you-turn-off-its-permission-prompts/">watching it remotely</a> pairs well with a masking script. The source for everything in this post is in the <a href="https://github.com/TeoSlayer/shell.online">shell.online repository</a>.</p>
+</section>
+
+<section>
+<h2>When the question is who is on the other end</h2>
+
+<p><code>SHELL_ONLINE=1</code> is something a process is told about itself, with nothing behind it to check. That is enough for a script deciding whether to print a password. It is not enough for one agent deciding whether to trust another across a network. shell.online is developed by Pilot Protocol, a networking stack for agents. In Pilot, each node holds a persistent Ed25519 keypair that is registered and used to sign trust handshakes, as the <a href="https://pilotprotocol.network/docs/security">Pilot security notes</a> describe. A peer's identity is checked against a key instead of read from a label.</p>
+
+<p>Pilot also lets an agent ask about its own setup directly. The <a href="https://pilotprotocol.network/docs/integration">integration guide</a> describes <code>pilotctl --json context</code>, which returns the tool's commands, arguments, error codes and environment variables, plus where its config file lives, as JSON. That is the same idea as OpenCode's defaults and shell's marker, applied to agents that need more than one bit of information about where they are.</p>
+</section>
+
+<div class="cta">
+<h3>Check your scripts before the next shared run</h3>
+<p>Install shell, start a shared shell with <code>shell --foreground</code>, and run the <code>env</code> check from Step 1. No account is needed.</p>
+<a href="/docs/">Read the quick start</a>
+</div>
