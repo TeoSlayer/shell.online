@@ -1,0 +1,146 @@
+<p>Anthropic released <a href="https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6">Claude Opus 5.6 and Claude Sonnet 5.6</a> on 21 December, <a href="https://the-decoder.com/anthropic-launches-claude-opus-5-6-and-sonnet-5-6-with-improved-computer-use-and-spatial-reasoning/">without raising per-token prices</a>. The <a href="https://code.claude.com/docs/en/model-config">Claude Code model page</a> says to use version 2.1.354 or later with them, so moving an open conversation to one of them can mean quitting, updating and resuming.</p>
+
+<p>The same <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.354">2.1.354 release</a> has a smaller line about resuming. Claude Code now shows a notice when you resume a conversation in a terminal while it is still open in the desktop app or another terminal, "because the two can't see each other's work". It is an easy mistake to make. You leave Claude Code open at your desk, connect to the same computer from somewhere else, run <code>claude --resume</code>, and now two processes believe they own one conversation.</p>
+
+<p>What you usually wanted was the first conversation on a second screen. This guide sets that up with shell.online: Claude Code runs once, on your computer, and your laptop, your phone and your local terminal all show that one process. It also covers the case where you do want two conversations, and the command that gives you two when you expected one.</p>
+
+<section>
+<h2>What goes wrong when you resume twice</h2>
+
+<p>Claude Code saves each conversation as a <a href="https://jsonlines.org/">JSON Lines</a> file, one JSON object per line. The <a href="https://code.claude.com/docs/en/sessions">sessions page</a> is direct about sharing it: if you resume the same session in two terminals, "both write to one transcript", and when you resume that session later, messages from one of them can be missing.</p>
+
+<p>Appending does not protect you here. POSIX says a file opened with <code>O_APPEND</code> has its offset <a href="https://pubs.opengroup.org/onlinepubs/9799919799/functions/write.html">set to the end before each write</a>, which stops one writer from landing on top of the other's bytes. It does nothing to make two conversations into one. Each process carries on from its own copy, and the release note is plain that neither can see what the other did.</p>
+
+<p>Users have reported this for months. A <a href="https://github.com/anthropics/claude-code/issues/39151">March issue</a> describes two terminals writing to the same session file, and an <a href="https://github.com/anthropics/claude-code/issues/83719">August one</a> describes two VS Code windows splitting a conversation so that one branch dropped out on the next resume. The new notice tells you it is happening. It does not join the two back together.</p>
+</section>
+
+<section>
+<h2>Step 1: Close the copy you have open</h2>
+
+<p>Check both versions first:</p>
+
+<pre><code>claude --version
+shell --version</code></pre>
+
+<p>You want 2.1.354 or later from the first if you want the notice or the new models. The second prints <code>shell 0.25.0</code> on the current release. The <a href="/platforms/">platforms page</a> has the installers.</p>
+
+<p>shell starts a new process. It cannot attach to a Claude Code that is already running in some other window, so the open copy has to end before the shared one begins. In that window, type:</p>
+
+<pre><code>/exit</code></pre>
+
+<p>Claude Code prints a line telling you how to resume, with the session ID in it. Copy the ID. If you lost it, <code>claude --resume</code> with no ID opens a picker that lists your conversations.</p>
+</section>
+
+<section>
+<h2>Step 2: Resume it once, through shell</h2>
+
+<p>From the project directory, put <code>shell</code> in front of the resume command. The ID here is invented:</p>
+
+<pre><code>cd ~/src/payments-api
+shell --name "billing fix" claude --resume 0b7e4c2a-5f1d-4e8b-9a36-2c4d8e1f7a90</code></pre>
+
+<p>shell starts Claude Code in the background and gives your prompt back. It prints a block like this, plus a QR code when the terminal can show one:</p>
+
+<pre><code>  Name       billing fix
+  Open       https://shell.online/s/EXAMPLE#salt=EXAMPLE
+  Password   example-pw
+  Access     view and type · end-to-end encrypted
+  Session    EXAMPLE123 · background
+  Closes     when the task exits
+
+  Rejoin     shell attach EXAMPLE123
+  Stop       shell kill -- EXAMPLE123</code></pre>
+
+<p>Everything after <code>claude</code> goes to Claude Code. A resumed conversation normally stays on the model it was saved on, so if you want this one on Opus 5.6, add <code>--model claude-opus-5-6</code> at the end of the line. On Enterprise plans an admin has to allow the new models first.</p>
+</section>
+
+<section>
+<h2>Step 3: Open the same conversation on both screens</h2>
+
+<p>On the phone, scan the QR code. It carries the link and the password together. On another computer, open the link and enter the password. Neither needs an account, and the <a href="/mobile/">phone guide</a> covers the on-screen keys for Escape, arrows and Ctrl combinations.</p>
+
+<p>At the desk you can use a browser too, or go back to a real terminal:</p>
+
+<pre><code>shell list
+shell attach EXAMPLE123</code></pre>
+
+<p><code>shell list</code> shows the ID, name and uptime of each session on this machine. <code>shell attach</code> takes the ID or its first six or more characters, and your terminal becomes one more view of the running process. To leave without stopping it, press Ctrl-X, release it, then press D.</p>
+
+<p>There is no syncing between these views, because there is nothing to sync. Claude Code is attached to one <a href="https://man7.org/linux/man-pages/man7/pty.7.html">pseudoterminal</a>. Output from it goes to every open page over a <a href="https://www.rfc-editor.org/rfc/rfc6455.html">WebSocket</a>, encrypted on your machine and decrypted in the browser. Keys from any page go back into the same pseudoterminal. If you have ever connected <a href="https://man7.org/linux/man-pages/man1/tmux.1.html">two tmux clients to one session</a>, it is the same idea with a link in place of the second login.</p>
+
+<p>Up to 16 browser pages can be open on a session at once. Only one local terminal can be attached. A second <code>shell attach</code> is refused:</p>
+
+<pre><code>shell: attach EXAMPLE123: another local terminal is attached</code></pre>
+
+<p>While your terminal is attached, its window sets the size Claude Code draws at. The post on <a href="/blog/watch-a-coding-agent-remotely-without-shrinking-its-terminal-shell-online-v0-23/">watching an agent without shrinking its terminal</a> explains how sizes are chosen.</p>
+</section>
+
+<section>
+<h2>Step 4: Know whose keys go in</h2>
+
+<p>Two screens on one process means one input box. A half-written prompt on the laptop appears half-written on the phone, and Enter on either one sends it.</p>
+
+<p>shell keeps two keyboards from mixing in the same instant. When one page types, the relay holds input for that page until it has been quiet for up to 1.8 seconds. During that time the other page shows a line such as "Guest 1 is typing…" and its keys are dropped, not saved for later. Typing in the attached terminal takes priority over every browser, which then shows "Local owner is typing…".</p>
+
+<p>Once that pause is over, anyone with the link can type again. If you walked away from the desk mid-sentence, that sentence is still in the box when you pick up the phone. Read what is there before you add to it.</p>
+
+<p>If the second screen is only for watching, start the session with <code>shell --read-only</code> instead. Then no browser can type, and you drive it from the attached terminal. The choice is made at the start and applies to every browser on that link.</p>
+</section>
+
+<section>
+<h2>Step 5: Fork when you want two conversations</h2>
+
+<p>Sometimes a second conversation is the point: you want to try another fix without disturbing the first. Then ask for a copy. Claude Code's flag for it is <code>--fork-session</code>, which gives the copy its own ID and transcript:</p>
+
+<pre><code>shell --name "billing fix, other idea" claude --resume 0b7e4c2a-5f1d-4e8b-9a36-2c4d8e1f7a90 --fork-session</code></pre>
+
+<p>You get a second link, and the two never write to the same transcript. They do still share the project directory, so both can edit the same files. Give the fork its own checkout with <a href="https://git-scm.com/docs/git-worktree">git worktree</a> if they will both be changing code.</p>
+
+<div class="callout"><p>Asking Claude to run <code>shell claude</code> from inside a conversation does not put that conversation on a link. shell detects it and starts a fork with the same history, printing "forked Claude conversation; the original stays open". From then on the two diverge. The detection applies only to the bare command. If Claude runs <code>shell claude --resume &lt;ID&gt;</code> with its own ID, shell passes that through unchanged, and you have the two writers this guide is meant to avoid.</p></div>
+
+<p>The fork is useful when you decide halfway through that you want a view from your phone and do not mind leaving the original behind. Close the original once the fork is up, so that you do not type into the wrong one later. The post on <a href="/blog/let-a-coding-agent-share-its-own-terminal-session-in-the-browser-the-shell-onlin/">letting an agent share its own session</a> goes through that path.</p>
+</section>
+
+<section>
+<h2>Step 6: Finish on one screen</h2>
+
+<p>Closing a browser tab or detaching the terminal changes nothing for Claude Code. It keeps running until you end it, which you can do from any screen that can type, with <code>/exit</code>, or from the computer:</p>
+
+<pre><code>shell kill -- EXAMPLE123</code></pre>
+
+<p>Either way the process stops and the link closes. The conversation is still in Claude Code's transcript, so you can resume it later with the same command as in Step 2. That makes a new link and a new password.</p>
+
+<p>Before you resume, run <code>shell list</code>. If the conversation is still there, open its link or attach to it.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>It does not repair a conversation that has already split. If you find two copies open, pick one and quit the other. If the one you are closing knows something useful, ask it for a summary first and paste that into the one you keep.</li>
+<li>It does not stop a third copy. Nothing in shell prevents someone from running a plain <code>claude --resume</code> on the same ID in another window. Claude Code's notice is the thing that tells you.</li>
+<li>It does not connect to the Claude desktop app. A conversation open there is a separate copy, and the release note lists it as one of the cases that trigger the notice.</li>
+<li>It does not move work off your computer. The machine has to stay awake and online. The <a href="/reliability/">reliability page</a> says what viewers see when it drops off.</li>
+<li>It does not give each screen its own view. Everyone sees the same terminal at the same size, and a dialog opened on one screen is open on the other.</li>
+</ul>
+
+<p>Claude Code has its own answer to the same problem. <a href="https://code.claude.com/docs/en/remote-control">Remote Control</a> connects the Claude app or claude.ai/code to a session on your machine and keeps the surfaces in step. It needs a claude.ai subscription, and Anthropic's docs say it is not available with API keys, Amazon Bedrock, Google Cloud's Agent Platform or Microsoft Foundry. If you qualify and only you will be looking, I would try it first. shell fits when you do not qualify, when a teammate without your Claude login needs to look, or when tomorrow's session is Codex or a test run.</p>
+
+<p>A link that can type is as strong as sitting at your keyboard. Anyone who has it and the password can instruct Claude and approve its prompts. Send the two separately, read the <a href="/security/">security page</a>, and use <code>shell password rotate EXAMPLE123</code> when someone should lose access. The post on <a href="/blog/how-to-revoke-a-shared-terminal-link-without-killing-the-process-behind-it/">revoking a link</a> walks through it.</p>
+
+<p>I ran the shell commands above on macOS, using a build of the current source, a local test relay and a stand-in program in place of Claude Code. The Claude Code behavior comes from Anthropic's release notes and documentation; I did not trigger the new notice myself. The code that decides who may type is in <a href="https://github.com/TeoSlayer/shell.online/blob/main/worker/index.ts">the relay source</a>.</p>
+</section>
+
+<section>
+<h2>One owner, many readers</h2>
+
+<p>The fix here is an old one: let one process own the state and give everyone else a view of it. Pilot Protocol, the agent networking stack whose team develops shell.online, arranges events between agents the same way. In its <a href="https://pilotprotocol.network/docs/pubsub">publish and subscribe service</a>, each agent's daemon runs its own broker, and subscribers connect to the agent that publishes, not to a shared server. If several agents need to know that a job finished, they can listen to the agent that ran it.</p>
+
+<p>When the second screen belongs to another person, turn-taking matters more than it does between your own laptop and phone. The Pilot blog has a longer piece on <a href="https://pilotprotocol.network/blog/two-people-one-collaborative-terminal-session-in-the-browser-how-shell-online-de">how shell.online decides who types when two people share a terminal</a>.</p>
+</section>
+
+<div class="cta">
+<h3>Put the next conversation on a link from the start</h3>
+<p>Start Claude Code with <code>shell claude</code> in a plain terminal, and the second screen is a QR code away.</p>
+<a href="/docs/">Read the quick start</a>
+</div>

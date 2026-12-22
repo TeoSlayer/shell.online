@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-open-one-claude-code-conversation-on-two-screens-with-one-link",
+    "title": "How to Open One Claude Code Conversation on Two Screens With One Link",
+    "description": "Claude Code 2.1.354 warns when a conversation is open twice. Run it once through shell and see the same session on your laptop and phone, with no second copy.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "sessions",
+      "mobile",
+      "terminal-sharing"
+    ],
+    "iso_date": "2026-12-22",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-open-one-claude-code-conversation-on-two-screens-with-one-link.webp"
+  },
+  {
     "slug": "how-to-make-a-script-notice-it-is-running-in-a-shared-terminal",
     "title": "How to Make a Script Notice It Is Running in a Shared Terminal",
     "description": "Use the SHELL_ONLINE=1 marker shell sets to mask secrets in a shared session, and see which variables survive OpenCode 2.6.4's new command defaults.",
