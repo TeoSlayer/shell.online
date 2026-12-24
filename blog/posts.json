@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-put-your-coding-agents-terminals-on-your-iphones-home-screen",
+    "title": "How to Put Your Coding Agents' Terminals on Your iPhone's Home Screen",
+    "description": "Save the shell.online app to an iPhone's Home Screen, get past the second sign-in, and open your agents' terminals from one icon. It has no push alerts.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "iphone",
+      "mobile",
+      "coding-agents",
+      "devin"
+    ],
+    "iso_date": "2026-12-24",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-put-your-coding-agents-terminals-on-your-iphones-home-screen.webp"
+  },
+  {
     "slug": "how-to-check-who-approves-codexs-commands-before-you-share-its-terminal",
     "title": "How to Check Who Approves Codex's Commands Before You Share Its Terminal",
     "description": "Codex 0.180.0 can send approval requests to an automatic reviewer by default. Check which reviewer you have, then pick a view-only or interactive link.",
