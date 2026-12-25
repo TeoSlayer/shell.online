@@ -1,5 +1,21 @@
 [
   {
+    "slug": "how-to-stop-a-claude-p-run-from-your-phone-and-keep-its-answer",
+    "title": "How to Stop a claude -p Run From Your Phone and Keep Its Answer",
+    "description": "Stop a shared claude -p run with ctrl-c from your phone and keep its reply in a file, and see why shell kill and a plain pipe into tee can lose it.",
+    "category": "Guide",
+    "tags": [
+      "shell-online",
+      "claude-code",
+      "headless",
+      "mobile",
+      "signals"
+    ],
+    "iso_date": "2026-12-25",
+    "author": "Artemii Amelin",
+    "banner": "banners/how-to-stop-a-claude-p-run-from-your-phone-and-keep-its-answer.webp"
+  },
+  {
     "slug": "how-to-put-your-coding-agents-terminals-on-your-iphones-home-screen",
     "title": "How to Put Your Coding Agents' Terminals on Your iPhone's Home Screen",
     "description": "Save the shell.online app to an iPhone's Home Screen, get past the second sign-in, and open your agents' terminals from one icon. It has no push alerts.",

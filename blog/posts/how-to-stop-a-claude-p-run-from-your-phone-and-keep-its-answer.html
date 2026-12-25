@@ -1,0 +1,138 @@
+<p><a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.354">Claude Code 2.1.354</a> came out on 21 December 2026 with Opus 5.6 and Sonnet 5.6 at the top of its notes. Much further down is a line for anyone who runs Claude Code from a script: "Fixed <code>claude -p</code> sometimes printing no reply when it was stopped by SIGTERM or Ctrl+C while waiting for background work".</p>
+
+<p>That is an easy place to lose work. A <code>claude -p</code> run can finish its turn and then sit open while subagents or background commands wind down. You look at it from your phone, decide it has done enough, and stop it. Before the fix, the answer sometimes never appeared. The update takes care of Claude Code's half. The other half is how you stop it, because a phone gives you two ways to do that and they allow very different amounts of time.</p>
+
+<p>This guide starts a print-mode run under shell, stops it from a phone, and makes sure the answer ends up in a file. It also shows why the obvious pipe into <code>tee</code> loses that answer. I tested the shell side on macOS with a small stand-in for <code>claude</code> that waits, catches the signal and then prints a reply. I did not run Claude Code itself, so its behavior here comes from Anthropic's documentation and release notes.</p>
+
+<section>
+<h2>Step 1: Update, then learn the waiting line</h2>
+
+<p>Check what you have, and update if it is older than 2.1.354:</p>
+
+<pre><code>claude --version
+claude update</code></pre>
+
+<p>Anthropic's guide to <a href="https://code.claude.com/docs/en/headless#background-tasks-at-exit">running Claude Code programmatically</a> explains what keeps a finished run open. It waits for background commands, subagents, workflows and Monitor watches. By default it stops waiting 10 minutes after Claude's most recent turn and discards partial results, although a background command started by the main conversation can hold it open for longer. You can move that limit with <a href="https://code.claude.com/docs/en/env-vars"><code>CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS</code></a>.</p>
+
+<p>The useful part for a phone is the line it prints. When stderr is a terminal and the run has waited five seconds, Claude Code writes a line starting with <code>Waiting for background work to finish</code> and names the work. A program started by shell gets a real terminal, so that line shows up in your browser. Once you see it, Claude has finished a turn and there should be an answer to keep.</p>
+</section>
+
+<section>
+<h2>Step 2: Save the answer outside the terminal</h2>
+
+<p>Do not rely on the page to hold a long reply. When a session ends, shell sends viewers a rebuilt final screen with at most 100 lines of history above it. A long review will not fit. Put this script next to your project as <code>save-answer.sh</code>:</p>
+
+<pre><code>#!/usr/bin/env bash
+# usage: ./save-answer.sh FILE command [arguments...]
+set -o pipefail
+out=$1
+shift
+trap : INT TERM
+"$@" | (trap '' INT TERM; exec tee "$out")</code></pre>
+
+<p>Make it executable with <code>chmod +x save-answer.sh</code>. It runs any command, shows the output on the screen, and writes a copy to the file you name. Two lines do the work:</p>
+
+<ul>
+<li><code>trap : INT TERM</code> gives the script a handler that does nothing, so a stop signal does not end the script before the command has finished. The command itself still gets the signal in the normal way, because <a href="https://man7.org/linux/man-pages/man7/signal.7.html">handled signals go back to their default when a new program starts</a>.</li>
+<li><code>trap '' INT TERM</code> with an empty string is different. It ignores the signals, and ignored signals stay ignored in the new program. That keeps <code>tee</code> alive long enough to write the last line it is given.</li>
+</ul>
+
+<p>With <code>pipefail</code> the script also keeps the command's exit status instead of reporting the one from <code>tee</code>. In my test it returned 130 after SIGINT, 143 after SIGTERM, and 7 for a command that exited with 7.</p>
+</section>
+
+<div class="callout"><p><strong>A plain <code>claude -p "..." | tee answer.txt</code> throws the answer away.</strong> The signal goes to every process in the pipeline, not only to Claude Code. <code>tee</code> dies at once, and the reply is written into a broken pipe. In my test the file was empty and so was the screen. <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tee.html">POSIX gives <code>tee</code> an <code>-i</code> option</a> that ignores SIGINT, and that is enough for ctrl-c. It does not cover SIGTERM, which is what <code>shell kill</code> sends.</p></div>
+
+<section>
+<h2>Step 3: Start the run under shell</h2>
+
+<p>From a terminal in the project:</p>
+
+<pre><code>shell --name review -- ./save-answer.sh answer.txt \
+  claude -p "Review api/ and db/ with one background subagent each, then report" \
+  --allowedTools "Read,Grep,Glob"</code></pre>
+
+<p><code>shell</code> starts the script in the background and prints a link, a password and a QR code that holds both. <code>--name</code> sets the label you will see in lists, and <code>--</code> marks the end of shell's own options. <code>--allowedTools</code> belongs to Claude Code and approves those tools in advance, which matters in a mode with nobody to ask. The <a href="/cli/">CLI reference</a> covers the rest of the start options.</p>
+
+<p>Scan the code with your phone. The link is interactive by default, and it has to be for the next step. A <code>--read-only</code> link blocks all browser input, including ctrl-c. The <a href="/mobile/">phone guide</a> describes the row of keys below the terminal.</p>
+
+<p>If a script reads the result, add <code>--output-format json</code> to the Claude Code options. The waiting line still appears, because the script's pipe means stdout is not a terminal. When background work starts another turn, <code>result</code> holds only the last turn's text and earlier answers go into <code>earlier_results</code>. Claude Code added that field in <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.353">2.1.353</a>, and this <a href="https://jqlang.org/manual/">jq</a> filter from Anthropic's guide prints them all in order:</p>
+
+<pre><code>jq -r '.earlier_results[]?, .result' answer.txt</code></pre>
+</section>
+
+<section>
+<h2>Step 4: Tap ctrl-c once and let it finish</h2>
+
+<p>When the waiting line is on the screen and you have seen enough, tap <code>ctrl-c</code> in the key row. It sends byte 3, the same byte a keyboard sends. While the terminal is in its usual mode, <a href="https://man7.org/linux/man-pages/man3/termios.3.html">the terminal driver turns that byte into SIGINT</a>. An interactive Claude Code window is another matter, since full-screen programs usually read keys in raw mode, where <a href="https://nodejs.org/api/tty.html#readstreamsetrawmodemode">Ctrl+C no longer causes a SIGINT</a>.</p>
+
+<p>shell passes the byte along and then does nothing else. It starts no timer, so the program has as long as it needs to print and exit. I gave the stand-in a four-second shutdown to check this, and its reply still reached both the screen and the file.</p>
+
+<p>When the script exits, the session closes. A page that was already open keeps the final screen and adds "Session ended." A page opened later from the same link says the session no longer exists. The answer is on your computer:</p>
+
+<pre><code>cat answer.txt</code></pre>
+</section>
+
+<section>
+<h2>Step 5: Know what shell kill does differently</h2>
+
+<p>From a terminal on the machine you can also stop the session by its ID:</p>
+
+<pre><code>shell list
+shell kill -- &lt;ID&gt;</code></pre>
+
+<p>On macOS and Linux this sends SIGTERM to the session's process group. If the program is still running two seconds later, shell sends SIGKILL, which no program can catch. You can read it in <a href="https://github.com/TeoSlayer/shell.online/blob/main/cmd/shell/session_unix.go"><code>waitForProcess</code></a>. A deadline set with <code>--auto-close</code> takes the same path, and so does the Stop button in the web app.</p>
+
+<p>Two seconds is short next to other tools. <a href="https://docs.docker.com/reference/cli/docker/container/stop/"><code>docker stop</code></a> allows 10 seconds for a Linux container by default, and <a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/">Kubernetes gives a Pod 30</a>. These are the results from my stand-in:</p>
+
+<ul>
+<li><strong>ctrl-c, quick or slow shutdown:</strong> the wrapper saved the answer.</li>
+<li><strong><code>shell kill</code>, shutdown under a second:</strong> the wrapper saved the answer.</li>
+<li><strong><code>shell kill</code>, four-second shutdown:</strong> nothing was saved. The file was empty.</li>
+</ul>
+
+<p>One Claude Code setting makes the slow case more likely. <a href="https://code.claude.com/docs/en/hooks#sessionend"><code>SessionEnd</code> hooks</a> run while it exits. Their default budget is 1.5 seconds, but a longer <code>timeout</code> on a hook in your settings raises it, up to 60 seconds. A hook that uploads a transcript for ten seconds will be cut off by <code>shell kill</code>. It will not be cut off by ctrl-c.</p>
+
+<p>So I would use ctrl-c first and keep <code>shell kill</code> for a program that ignores it. An earlier post on <a href="/blog/how-to-watch-a-coding-agent-remotely-after-you-turn-off-its-permission-prompts/">watching an agent with its permission prompts turned off</a> looks at runs where stopping quickly matters more than a tidy exit.</p>
+</section>
+
+<section>
+<h2>Step 6: If you stopped it in the middle of a turn</h2>
+
+<p>Without the waiting line on screen, Claude may still be working, and there may be no answer to save. Anthropic's page on <a href="https://code.claude.com/docs/en/headless#stop-a-run-with-sigterm">stopping a run with SIGTERM</a> says that signal leaves the turn unfinished and records no result for it, and that the exit code is 143. It recommends SIGINT when you want to end the turn, which is one more reason to prefer the ctrl-c key.</p>
+
+<p>The conversation is still there. From the same directory, ask for what it has:</p>
+
+<pre><code>shell --name review-2 -- ./save-answer.sh answer-2.txt \
+  claude -p "Report what you found so far. Do not start new work." --continue</code></pre>
+
+<p><code>--continue</code> picks up the most recent conversation. If you run several at once, use <code>--resume</code> with a session ID so that you get the right one. Note the new file name. <code>tee</code> empties its target when it starts, so reusing <code>answer.txt</code> would erase the first reply.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li><strong>It cannot create an answer.</strong> The script saves what the program prints. If Claude Code prints nothing, the file is empty.</li>
+<li><strong>It does not restrict who can press ctrl-c.</strong> Anyone with an interactive link and its password can stop the run. For an audience, start with <code>--read-only</code> and stop it yourself with <code>shell attach</code> and Ctrl-C on the computer. A post on <a href="/blog/a-read-only-terminal-link-for-a-training-run-you-check-from-your-phone/">read-only links for training runs</a> covers that kind of session.</li>
+<li><strong>It does not alert you.</strong> You have to open the page to see the waiting line.</li>
+<li><strong>It does not send the file to your phone.</strong> The link stops working when the run ends, so read <code>answer.txt</code> on the computer or start another session for it.</li>
+<li><strong>It does not encrypt the file.</strong> The terminal stream is <a href="/e2ee/">end-to-end encrypted</a>. <code>answer.txt</code> is an ordinary file in your project, so keep it out of your commits.</li>
+<li><strong>It is not a Windows recipe.</strong> The script needs bash, and the signals described here are the macOS and Linux behavior.</li>
+</ul>
+</section>
+
+<section>
+<h2>Where Pilot Protocol fits</h2>
+
+<p>Sometimes the reader of <code>answer.txt</code> is another agent on another machine. Pilot Protocol, the project behind shell.online, handles that part. Between two nodes that trust each other, <a href="https://pilotprotocol.network/docs/messaging"><code>pilotctl send-file</code></a> delivers a file straight to the other side:</p>
+
+<pre><code>pilotctl send-file other-agent ./answer.txt</code></pre>
+
+<p>The file lands in <code>~/.pilot/received/</code> on the target, so it remains after your terminal session has closed. The Pilot blog also has a piece on <a href="https://pilotprotocol.network/blog/keep-a-terminal-session-alive-after-a-disconnect-what-a-long-agent-run-on-shell">what a long shell.online run survives</a> when the phone, the network or the host drops, which is the stop you did not choose.</p>
+
+<div class="cta">
+<h3>Stop a run without losing what it found</h3>
+<p>Install shell, save the script, and try it on a short prompt before you trust it with a long one. The code is <a href="https://github.com/TeoSlayer/shell.online">on GitHub</a>.</p>
+<a href="/docs/">Read the quick start</a>
+</div>
+</section>
