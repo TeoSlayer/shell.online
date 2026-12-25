@@ -1,0 +1,130 @@
+<p>On December 22, Cognition released its coding agent Devin <a href="https://techcrunch.com/2026/12/22/cognition-brings-its-ai-coding-agent-devin-to-iphone-and-ipad/">as an iPhone and iPad app</a>. TechCrunch reports that you can start a coding session from the phone, get a push notification when Devin needs input, and review and merge a pull request without opening a computer. Devin runs in Cognition's cloud, so the work carries on after you close the app. The download is free. A Pro subscription bought inside the app costs $25.99 a month, against $20 on <a href="https://devin.ai/pricing">Devin's own pricing page</a>.</p>
+
+<p>If your agent runs on your own computer, you can have part of that today. The shell.online account app is a website built to be saved to a phone's Home Screen. It gets an icon, opens in its own window without Safari's address bar, and starts on the list of terminals you have running. The processes stay on your machine.</p>
+
+<p>This guide sets that up on an iPhone: a vault, a linked computer, a named session, and the icon. It also covers the second sign-in that iOS asks for, and what you give up compared with a native app, starting with push alerts. I checked the shell commands against version 0.25.0, the current release. I read the app's behavior from its source and from the build served on December 24. I did not run the steps on an iPhone, so expect small differences in what iOS shows you.</p>
+
+<section>
+<h2>Step 1: Create the account and the vault first</h2>
+
+<p>Open <a href="https://app.shell.online/">app.shell.online</a> on the computer that runs your agents and sign in. Go to Account and set up the session vault. You choose a vault password of at least 8 characters. The page then shows a recovery key, and you type its last four characters to confirm that you saved it.</p>
+
+<p>Every shell session is end-to-end encrypted with its own password. The vault keeps sealed copies of those passwords, and shell.online cannot open them. On a phone this matters more than on a laptop: with the vault open you tap a session and it appears, and without it you type that session's password by hand. The <a href="/e2ee/">encryption page</a> explains what the service can and cannot see.</p>
+
+<p>Do this before you start any sessions. A session that starts while the account has no vault prints <code>not saved · no account vault</code>, and its password stays on the computer.</p>
+
+<p>While you are on the Account page, consider <strong>Add passkey</strong>. It asks for the vault password once and then registers a passkey that can open the vault. It needs a passkey that supports the PRF extension, which is part of the <a href="https://www.w3.org/TR/webauthn-3/">W3C WebAuthn specification</a>. If yours does not, the app says so and the password keeps working.</p>
+</section>
+
+<section>
+<h2>Step 2: Link the computer and start a named session</h2>
+
+<p>On the same computer, link the machine to the account:</p>
+
+<pre><code>shell auth
+shell whoami</code></pre>
+
+<p>The first command opens a browser page where you approve the link. It also asks whether your signed-in browser may start new sessions on this machine. That is a separate permission, and you can say no: sessions you start in a terminal are listed either way. If you say yes, anyone signed in to your account can launch processes there as you, so think about who else can use your phone. The second command prints the linked account.</p>
+
+<p>Now start an agent under a name you will recognize on a small screen:</p>
+
+<pre><code>shell --name billing-tests claude</code></pre>
+
+<p>The start card includes these lines, among others:</p>
+
+<pre><code>  Name       billing-tests
+  Vault      saved to your account vault
+  Access     view and type · end-to-end encrypted</code></pre>
+
+<p>Check the Vault line. If it reads <code>saved to your account vault</code>, the phone will not need the password. Any program works in place of <code>claude</code>, including <code>codex</code>, <code>opencode</code> or a long build. Then confirm that the account sees the session:</p>
+
+<pre><code>shell ls</code></pre>
+
+<p>This lists the sessions on every machine linked to your account, with ID, name, status, uptime, machine and command. The app draws its Sessions page from the same account. An earlier post covers <a href="/blog/track-terminal-sessions-across-machines-by-name-shell-online-v0-16-adds-name-and/">naming sessions across several machines</a>.</p>
+</section>
+
+<section>
+<h2>Step 3: Add the app to the Home Screen</h2>
+
+<p>On the iPhone, open <code>app.shell.online</code> in Safari. The steps below follow <a href="https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios">Apple's iPhone User Guide</a>:</p>
+
+<ol>
+<li>Open the page menu and choose Share. If your tab layout is set to Bottom or Top, use the Share button instead.</li>
+<li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
+<li>Leave <strong>Open as Web App</strong> turned on.</li>
+<li>Tap <strong>Add</strong>.</li>
+</ol>
+
+<p>The third item decides whether you get an app window or a bookmark. Since iOS 26, <a href="https://webkit.org/blog/17333/webkit-features-in-safari-26-0/">every site added to the Home Screen opens as a web app by default</a>, and the person adding it can turn that off.</p>
+
+<p>The icon is labeled <code>shell</code>. The rest comes from the app's <a href="https://www.w3.org/TR/appmanifest/">web application manifest</a>, a small JSON file that tells the browser how an installed site should open. The one in <a href="https://github.com/TeoSlayer/shell.online/blob/main/app/public/site.webmanifest">the shell.online repository</a> asks for a standalone window and sets the start page to <code>/sessions</code>. You land on your terminals each time, whichever page you were on when you added the icon.</p>
+
+<p>On Android, Chrome puts the same thing under More, then <a href="https://support.google.com/chrome/answer/9658361?hl=en&amp;co=GENIE.Platform%3DAndroid">Install and create shortcut</a>, then Install. The manifest also defines long-press shortcuts to Sessions, Machines and the audit log. Maximiliano Firtman's <a href="https://firt.dev/notes/pwa-ios/">iOS compatibility notes</a> list manifest shortcuts as unsupported on the iPhone, so do not look for them there.</p>
+</section>
+
+<section>
+<h2>Step 4: Sign in again and open the vault</h2>
+
+<p>Tap the new icon. Expect a sign-in page, even if you were signed in to the app in Safari a minute ago.</p>
+
+<div class="callout">
+<p><strong>The icon starts signed out.</strong> When you add a site to the Home Screen, iOS copies its cookies into the new web app, and <a href="https://webkit.org/blog/14787/webkit-features-in-safari-17-2/">WebKit's notes for Safari 17.2</a> say that no other kind of local storage is copied. shell.online's app does not keep its sign-in in a cookie. It uses <a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage">localStorage</a>, and it keeps the opened vault's key in the browser's IndexedDB. Neither one makes the trip. Have your account password and your vault password within reach before you start.</p>
+</div>
+
+<p>Sign in, then go to Account and open the vault with its password, a passkey or the recovery key. You should have to do this once. The Session vault panel has a row called This browser, and it should now read <code>Keeps it unlocked until you sign out</code>. If it says that it cannot do that, you will be asked on each visit.</p>
+
+<p>The separation also works in your favor. After setup, Safari and the Home Screen app share no website data. If you only want the terminals behind the icon, sign out in Safari. That closes the vault there and leaves the icon alone.</p>
+</section>
+
+<section>
+<h2>Step 5: Open a terminal from the icon</h2>
+
+<p>Go to Sessions and tap <code>billing-tests</code>. With the vault open, the terminal decrypts without a prompt. If you see a card offering <code>Unlock vault</code> or <code>Session password</code>, the vault is still closed in this window.</p>
+
+<p>From here you can type to the agent as you would from any browser. The <a href="/mobile/">phone guide</a> covers the keys that a phone keyboard lacks. Two labels are worth knowing:</p>
+
+<ul>
+<li><strong>Reconnecting</strong> means that the phone lost its connection to the session. The app retries by itself, waiting about ten seconds at most between attempts.</li>
+<li><strong>Offline</strong> on the Sessions page means that the relay cannot reach the computer. After ten minutes it changes to <strong>Machine gone</strong>, and the session comes back if the computer does. Nothing on the phone fixes that. The usual cause is a laptop that went to sleep, and the <a href="/reliability/">reliability page</a> lists the others.</li>
+</ul>
+
+<p>When a run is over, stop it from the computer with the ID that <code>shell ls</code> printed. The ID here is invented:</p>
+
+<pre><code>shell kill -- a1b2c3</code></pre>
+</section>
+
+<section>
+<h2>Add the app, not a share link</h2>
+
+<p>You could save a session's share link to the Home Screen instead. I would not. An ordinary link closes when its process exits, so the icon would soon point at nothing. The full link is also half of what someone needs to open the terminal, and an icon is an easy place to forget it. The app's address contains no secret and keeps working from one session to the next.</p>
+
+<p>A share link is still the right thing to send to somebody without an account. For a colleague you work with every day, the <a href="/app/">account app</a> can share a session with a team member instead.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li><strong>It sends no push alerts.</strong> This is the largest gap next to Devin's app. iOS has allowed <a href="https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/">web push for Home Screen web apps</a> since 16.4, but a site has to ask for permission and send the messages. The shell.online app does neither. You find out that an agent is waiting by opening the icon.</li>
+<li><strong>It does not work offline.</strong> The app has no <a href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API">service worker</a>, so there is no saved copy to open without a connection.</li>
+<li><strong>It does not keep your computer awake.</strong> Devin carries on in a data center. Your session needs the host to be powered, awake and online.</li>
+<li><strong>It has no pull request screen.</strong> You see the terminal. To merge something, ask the agent or use your Git host's app.</li>
+<li><strong>It is not a security boundary.</strong> The vault stays open behind the icon, so your phone's passcode is what protects your terminals. If you lose the phone, end the sessions that matter with <code>shell kill</code>. The <a href="/security/">security page</a> describes the rest of the model.</li>
+</ul>
+
+<p>If alerts are what you need, look at the vendors' own apps. Claude Code's <a href="https://code.claude.com/docs/en/remote-control">Remote Control</a> also keeps the session on your machine, and it can push to the Claude app when a long task finishes or a decision is waiting. GitHub Mobile shows <a href="https://blog.github.com/changelog/2026-07-08-github-mobile-live-notifications-for-copilot-cli-sessions/">live notifications for remote Copilot CLI sessions</a>. Each one covers its own agent. The shell.online icon covers anything that runs in a terminal, and you can use it next to either of them.</p>
+</section>
+
+<section>
+<h2>Where Pilot Protocol fits</h2>
+
+<p>An icon on your phone lets a person reach an agent. Pilot Protocol, the project behind shell.online, works on how agents reach each other. Its nodes connect outward, so <a href="https://pilotprotocol.network/blog/connect-ai-agents-behind-nat-without-vpn">two agents behind home routers can talk without a VPN or an open port</a>.</p>
+
+<p>It also has an event hook that you could build alerts on. The Pilot daemon can <a href="https://pilotprotocol.network/docs/webhooks">send an HTTP POST to a URL you choose</a> when something happens on the node, including when a message arrives from another agent. A small script on your side could turn that into a notification. shell.online does not do this for you, and the page says that skipped events are not queued for later, so treat it as a convenience and not as an alarm.</p>
+
+<div class="cta">
+<h3>Put your terminals behind one icon</h3>
+<p>Install shell, create the vault, link your computer, and add the app to your Home Screen. The code is <a href="https://github.com/TeoSlayer/shell.online">on GitHub</a>.</p>
+<a href="/docs/">Read the quick start</a>
+</div>
+</section>

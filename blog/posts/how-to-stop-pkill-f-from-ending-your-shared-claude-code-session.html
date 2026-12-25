@@ -1,0 +1,152 @@
+<p>Claude Code 2.1.349, <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.349">released on December 16</a>, fixes an odd way for an agent to end itself. On Linux, if you had started it as <code>claude -p "Run X"</code>, a loop on <code>pgrep -f X</code> never finished, and <code>kill $(pgrep -f X)</code> ended Claude Code. The agent's own command line contained X, so the search for X found the agent. The fix applies where <code>pgrep</code> has an <code>--ignore-ancestors</code> option.</p>
+
+<p>It was the fourth release in nine days to repair something of this kind. <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.348">The day before</a>, 2.1.348 stopped <code>pkill -f</code> on Linux from ending the Bash command that ran it. Release <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.341">2.1.341</a> stopped Claude's <code>pkill</code> commands on macOS from sometimes ending other sessions in the desktop app, and <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.340">2.1.340</a> fixed <code>pkill</code> and <code>kill</code> commands that crashed the app or ended their own session.</p>
+
+<p>All four concern commands that Claude runs. They can't help with a <code>pkill -f</code> that you type in another terminal, or that a different agent runs. A session shared with shell.online is exposed to those, because shell keeps the shared command, prompt included, on a command line of its own. This guide shows what a pattern matches, then sets up a build that your agent can wait for and stop by session ID.</p>
+
+<section>
+<h2>Step 1: Look at what the pattern matches</h2>
+
+<p>Suppose a build and an agent are both running under shell:</p>
+
+<pre><code>shell --name build -- npm run build
+shell --name agent claude "Get npm run build passing"</code></pre>
+
+<p>Ask which processes mention the build:</p>
+
+<pre><code>pgrep -fl "npm run build"   # macOS
+pgrep -fa "npm run build"   # Linux</code></pre>
+
+<p>The second letter differs because <code>-a</code> prints the command line on Linux, while on macOS it adds the ancestors of <code>pgrep</code> to the results. Among the matches are two lines like these (the numbers and paths are invented):</p>
+
+<pre><code>41207 /Users/you/.local/bin/shell --name build -- npm run build
+41215 /Users/you/.local/bin/shell --name agent claude Get npm run build passing</code></pre>
+
+<p>Those are the two background hosts. When you share a command, shell <a href="https://github.com/TeoSlayer/shell.online/blob/v0.25.0/cmd/shell/background_unix.go">starts a second copy of itself with the same arguments</a>, and that copy owns the terminal and the link. <code>pgrep</code> normally compares your pattern with the process name. With <code>-f</code> it uses <a href="https://man7.org/linux/man-pages/man1/pgrep.1.html">the full command line</a>, which on Linux comes from <a href="https://man7.org/linux/man-pages/man5/proc_pid_cmdline.5.html">/proc/pid/cmdline</a>. Every word of your prompt is in there.</p>
+
+<p>Now consider <code>pkill -f "npm run build"</code>. It sends SIGTERM to everything on that list. A shell host treats SIGTERM as a request to stop: it signals the program it wraps, waits up to two seconds before forcing it, and closes the link. In a short macOS test, with stand-in scripts in place of npm and Claude Code, one <code>pkill -f</code> aimed at the build also ended the agent's session, whose only connection to the build was its prompt.</p>
+
+<p>The cheapest protection is to leave the prompt off the command line. Start the agent with <code>shell --name agent claude</code> and type or paste the task once it is open. In the same test, an agent started without the pattern in its arguments survived.</p>
+</section>
+
+<section>
+<h2>Step 2: Start the build and keep its ID</h2>
+
+<p>Every session has its own 32-character ID. Names are labels, and two sessions can both be called <code>build</code>, so save the ID. From the project folder:</p>
+
+<pre><code>rm -f build.id build.status
+shell --read-only --json --name build -- \
+  sh -c 'npm run build; echo $? &gt; build.status' \
+  2&gt;&amp;1 &gt;/dev/null | jq -r .session_id &gt; build.id
+cat build.id</code></pre>
+
+<p>The parts that matter:</p>
+
+<ul>
+<li><code>--json</code> replaces the start card with one JSON object, written to standard error. That object includes the link and the password, so <code>jq</code> keeps the ID and drops the rest.</li>
+<li><code>2&gt;&amp;1 &gt;/dev/null</code> sends standard error into the pipe and discards standard output. The order counts, since the shell <a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_07">evaluates redirections from beginning to end</a>.</li>
+<li><code>sh -c</code> runs the build and then writes its exit status to <code>build.status</code>. <code>shell list</code> only shows sessions that are still active, so without this file you would know that the build ended and not how.</li>
+<li><code>--read-only</code> keeps anyone with the link from pressing Ctrl-C in your build. The <a href="/cli/">CLI reference</a> covers this flag and the others.</li>
+</ul>
+
+<p>If <code>jq</code> reports a parse error and <code>build.id</code> is empty, the session did not start. Run the <code>shell</code> command again without the last line to read the message. Add both files to <a href="https://git-scm.com/docs/gitignore">.gitignore</a>.</p>
+
+<p>To watch the build from a phone, print the complete link and the password on your own terminal:</p>
+
+<pre><code>shell list --json | jq -r --arg id "$(cat build.id)" '.[] | select(.id == $id) | .share_url'
+shell password "$(cat build.id)"</code></pre>
+</section>
+
+<section>
+<h2>Step 3: Wait for the ID, not for a string</h2>
+
+<p>Save this as <code>wait-build.sh</code> and run <code>chmod +x wait-build.sh</code>:</p>
+
+<pre><code>#!/bin/sh
+# usage: ./wait-build.sh SESSION_ID
+while shell list --json | jq -e --arg id "$1" 'any(.[]; .id == $id)' &gt; /dev/null; do
+  sleep 10
+done
+if [ -f build.status ]; then
+  echo "build finished with exit status $(cat build.status)"
+else
+  echo "no status file: the build was stopped, or shell list failed"
+fi</code></pre>
+
+<p>Then:</p>
+
+<pre><code>./wait-build.sh "$(cat build.id)"</code></pre>
+
+<p>With <code>-e</code>, <a href="https://jqlang.org/manual/">jq turns its last output into an exit status</a>, so the loop continues while the ID is in the list and stops once it is gone. The script's command line holds an ID and no build command, so a pattern search for the build does not find the waiter.</p>
+
+<p>Keep the interval at ten seconds or so. <code>shell list</code> also asks the relay about each session every time it runs.</p>
+
+<p>If Claude Code runs the script, its Bash tool allows <a href="https://code.claude.com/docs/en/tools-reference">two minutes by default and up to ten on request</a>. Claude may also write a loop like this inline. Since 2.1.349, commands with a long <code>sleep</code> run instead of being blocked, and they move to the background at their timeout.</p>
+
+<div class="callout"><strong>The obvious loop can wait forever.</strong> <code>while pgrep -f "npm run build" &gt;/dev/null; do sleep 5; done</code> looks harmless until you put it in a session of its own. Then the loop's own command line contains the pattern. On macOS, <code>pgrep</code> <a href="https://man.freebsd.org/cgi/man.cgi?query=pgrep&amp;sektion=1">leaves out its ancestors</a>, so a single loop ends when the build does, but in the macOS test two of them kept each other going after it had finished. The Linux manual says <code>pgrep</code> leaves out only itself unless you pass <code>-A</code>, an option <a href="https://gitlab.com/procps-ng/procps/-/blob/master/NEWS">added in procps-ng 4.0.1</a>. By that description, even one loop would find itself there.</div>
+</section>
+
+<section>
+<h2>Step 4: Stop one session by ID</h2>
+
+<pre><code>shell kill -- "$(cat build.id)"</code></pre>
+
+<p>This prints <code>Stopping</code>, a shortened ID and the command. It ends the build, closes the build's link and leaves your other sessions alone. The <code>--</code> is there because an ID can begin with a hyphen.</p>
+
+<p>When you need a process number, for a debugger or for <code>lsof</code>, start from the session's record. The <code>pid</code> field is the host, and the program it wraps, here the <code>sh</code> from step 2, is the host's child:</p>
+
+<pre><code>host=$(shell list --json | jq -r --arg id "$(cat build.id)" '.[] | select(.id == $id) | .pid')
+pgrep -P "$host"</code></pre>
+
+<p><code>-P</code> selects by parent process, so no text is compared at all.</p>
+
+<p>Avoid <code>pkill shell</code> as a shortcut. It matches any process with "shell" in its name, which covers every shell.online host and, on a GNOME desktop, <a href="https://manpages.debian.org/bookworm/gnome-shell/gnome-shell.1.en.html">gnome-shell</a>. <code>shell kill --all</code> stops all of your shell.online sessions on the machine and nothing else, and it asks first when you run it from a terminal.</p>
+</section>
+
+<section>
+<h2>Step 5: Give the agent the same rule</h2>
+
+<p>Put this in <code>CLAUDE.md</code>, or in <a href="https://agents.md/">AGENTS.md</a> if your agent reads that:</p>
+
+<pre><code>The build runs in a shell.online session. Its ID is in build.id.
+- To wait for it: ./wait-build.sh "$(cat build.id)"
+- To stop it: shell kill -- "$(cat build.id)"
+- Never use pkill, killall, or kill $(pgrep ...) in this repository.
+- Never print the output of shell list --json. It contains session passwords.</code></pre>
+
+<p>Claude Code <a href="https://code.claude.com/docs/en/memory">treats CLAUDE.md as context, not enforced configuration</a>. For something firmer, add deny rules to <code>.claude/settings.json</code>:</p>
+
+<pre><code>{
+  "permissions": {
+    "deny": ["Bash(pkill *)", "Bash(killall *)", "Bash(pgrep -f *)"]
+  }
+}</code></pre>
+
+<p>A deny rule also applies inside a command substitution, so the third one catches <code>kill $(pgrep -f X)</code> as written. The <a href="https://code.claude.com/docs/en/permissions">permissions documentation</a> is plain about the limit. A rule matches the command text Claude usually writes, and the same program called by its full path or inside <code>sh -c</code> gets past it.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>It does not shield a session from a pattern someone else types. Any process running under your user account <a href="https://pubs.opengroup.org/onlinepubs/9799919799/functions/kill.html">has permission to signal</a> your shell hosts. Keeping prompts and build commands off long-lived command lines lowers the odds.</li>
+<li>It does not survive <code>pkill -9</code>. SIGKILL <a href="https://man7.org/linux/man-pages/man7/signal.7.html">cannot be caught</a>, so the host gets no chance to send a final screen or report that the session closed.</li>
+<li>It does not record a stopped build. <code>shell kill</code> ends the <code>sh</code> that would have written <code>build.status</code>, which is why the script has a second message.</li>
+<li>It does not alert you. The agent learns the result when the script returns, and you see it when you look.</li>
+<li>It was tested on macOS only. The Linux behavior here comes from the manuals and the release notes, and the scripts are not written for Windows.</li>
+</ul>
+
+<p>None of this makes <code>pgrep -f</code> a bad tool for looking. ShellCheck <a href="https://www.shellcheck.net/wiki/SC2009">recommends it over grepping ps</a>. Acting on the result is the risky part, and Greg's Wiki gives the reason in its page on <a href="https://mywiki.wooledge.org/ProcessManagement">process management</a>: "there is nothing unique about the name of a process."</p>
+
+<p>If you run several sessions at once, <a href="/blog/track-terminal-sessions-across-machines-by-name-shell-online-v0-16-adds-name-and/">the post on naming sessions</a> explains what <code>--name</code> shows and where. To cut someone off without stopping the work, rotate the password as described in <a href="/blog/how-to-revoke-a-shared-terminal-link-without-killing-the-process-behind-it/">revoking a link without killing the process</a>. If a second agent should watch the build without any process matching, the <a href="/agents/">agents page</a> explains how to give it a limited, expiring grant to that one terminal.</p>
+</section>
+
+<section>
+<h2>When the build is on another machine</h2>
+
+<p><code>shell list</code> and <code>pgrep</code> both stop at the edge of one computer. If the agent that waits and the machine that builds are different hosts, the agent needs a way to name the other end. Pilot Protocol, whose developers also make shell.online, assigns <a href="https://pilotprotocol.network/blog/virtual-network-addresses-for-secure-decentralized-ai">each node a 48-bit address</a> that survives restarts and moves.</p>
+
+<p>Pilot's documentation separates labels from identifiers in the way this guide does. A node can carry tags such as <code>web-server</code>, but <a href="https://pilotprotocol.network/docs/tags">the tags page</a> says "nothing on the network searches nodes by tag." You reach a node by hostname, node ID or address. A build server could then message one particular agent when it finishes, provided the two trust each other or <a href="https://pilotprotocol.network/docs/networks">share a network</a>.</p>
+</section>
+
+<div class="cta"><h3>Give your next build its own session</h3><p>Install shell, start the build with a name, and hand your agent the ID.</p><a href="/docs/">Read the quick start</a></div>

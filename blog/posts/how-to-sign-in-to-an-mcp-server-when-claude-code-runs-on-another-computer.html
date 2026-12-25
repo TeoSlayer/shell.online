@@ -1,0 +1,135 @@
+<p><a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.353">Claude Code 2.1.353</a>, released on December 18, changed what happens when Claude hands you a sign-in link for an MCP server. After you finish in your browser, Claude Code now asks you to confirm, and No is the answer already selected. Sessions that have nobody to ask are sent to <code>/mcp</code> instead. It extends a change from November, when <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.323">2.1.323</a> made the tool Claude uses to finish a sign-in ask first, even in bypass and auto modes.</p>
+
+<p>So a sign-in now needs a person at two places: the browser where you approve it and the terminal where Claude Code waits. That is easy when both are on one desk. It is awkward when Claude Code runs at home or in the office and you have a laptop somewhere else, because the last step of the browser flow tries to reach a port on <code>localhost</code>, and on your laptop that name means the laptop.</p>
+
+<p>This guide completes the sign-in from the laptop through a shell.online link. You print the sign-in address in the terminal, approve it on your laptop, and carry the address of the page that failed back. It also covers who else on the link could finish that sign-in, which matters more than the failed page.</p>
+
+<section>
+<h2>Step 1: Add the server on the computer that runs Claude Code</h2>
+
+<p>Steps 1 and 2 happen at that computer, so do them before you leave it. If you already have an interactive link to a shell in the right project, run the commands there and skip Step 2. Check the version, and update if it is older than 2.1.353:</p>
+
+<pre><code>claude --version
+claude update</code></pre>
+
+<p>Then add the server. I use Sentry because it is the example in Claude Code's <a href="https://code.claude.com/docs/en/mcp-quickstart">MCP quickstart</a>, and because <a href="https://mcp.sentry.dev/">Sentry's server page</a> says every connection to it uses OAuth:</p>
+
+<pre><code>claude mcp add --transport http sentry https://mcp.sentry.dev/mcp
+claude mcp list</code></pre>
+
+<p>The first command writes the server to local scope, which means it loads only in this project and only for you. The second prints each server with its status. Until you sign in, <code>sentry</code> shows <code>! Needs authentication</code>.</p>
+</section>
+
+<section>
+<h2>Step 2: Share a plain shell from the same directory</h2>
+
+<p>Still in the project directory, start a fresh shell with a name and no command:</p>
+
+<pre><code>shell --name mcp-signin</code></pre>
+
+<p>shell prints a browser link, a password and a QR code that holds both, and the session keeps running in the background. Open the link in a browser on your laptop and enter the password. You should see a prompt in the project directory.</p>
+
+<p>Use an interactive link here, which is the default. A <code>--read-only</code> session blocks browser input, so you could not paste anything back. The <a href="/cli/">CLI reference</a> lists the other start options.</p>
+</section>
+
+<section>
+<h2>Step 3: Print the address instead of opening a browser</h2>
+
+<p>In the browser terminal on your laptop, run:</p>
+
+<pre><code>claude mcp login sentry --no-browser</code></pre>
+
+<p>The <a href="https://code.claude.com/docs/en/mcp">MCP documentation</a> says <code>claude mcp login</code> notices when no local browser is available, such as over SSH or on Linux without a display server, and prints the address by itself. A shell.online session is neither of those. The command runs directly on the far computer with the environment you started shell from, so on a Mac with a desktop the likely result without the flag is a sign-in page opening on a screen nobody is looking at.</p>
+
+<p>With the flag, Claude Code prints a long authorization address and waits at a prompt for you to paste one back. Since <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.202">2.1.202</a> it prints that address as a single hyperlink, even when it wraps. The share page draws the terminal with <a href="https://github.com/xtermjs/xterm.js">xterm.js</a>, whose code follows such a link when you click it and confirm that you want to go there.</p>
+
+<p>If clicking does nothing, copy the address. Drag across it and press Ctrl+C, or Cmd+C on a Mac. With text selected, the share page copies it and sends nothing to the session. Without a selection, Ctrl+C goes through as an interrupt. The <a href="https://url.spec.whatwg.org/">URL standard</a> tells parsers to drop stray line breaks, but check in a text editor that you have the whole address before you open it.</p>
+</section>
+
+<section>
+<h2>Step 4: Approve it, and let the last page fail</h2>
+
+<p>Open the address on your laptop, sign in to Sentry and approve the connection. The browser then moves to an address shaped like this invented one, and reports that it cannot connect:</p>
+
+<pre><code>http://localhost:53117/callback?code=EXAMPLE-CODE&amp;state=EXAMPLE-STATE</code></pre>
+
+<p>Nothing is broken. Command line tools commonly receive the result of a browser sign-in on a small listener on the loopback interface, a pattern described in section 7.3 of <a href="https://www.rfc-editor.org/rfc/rfc8252#section-7.3">RFC 8252</a>. Claude Code picks a free port for it unless you fix one with <code>--callback-port</code>. The listener is on the far computer. Your laptop resolves <code>localhost</code> to itself, as <a href="https://www.rfc-editor.org/rfc/rfc6761#section-6.3">RFC 6761</a> tells resolvers to do, and finds nothing on that port.</p>
+
+<p>The page failed, but the address bar holds everything the listener was waiting for. Copy the full address, including the part after the question mark.</p>
+</section>
+
+<section>
+<h2>Step 5: Paste the address back and check the result</h2>
+
+<p>Go back to the browser terminal, paste the address at the waiting prompt and press Enter. On a Mac, Cmd+V pastes. On Windows and Linux, use Ctrl+Shift+V or Paste in the right-click menu, because Ctrl+V alone goes to the program as a control character. On a touchscreen, use the Paste button under the terminal, then tap enter; the <a href="/mobile/">mobile guide</a> notes that Paste never adds an Enter for you.</p>
+
+<p>Do this promptly. <a href="https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2">Section 4.1.2 of the OAuth 2.0 specification</a> says a code must expire shortly after it is issued, recommends ten minutes at most, and forbids using one twice. If the prompt refuses the address, run the login command again for a fresh one instead of retrying the old one.</p>
+
+<p>Then check from the same terminal:</p>
+
+<pre><code>claude mcp list</code></pre>
+
+<p><code>sentry</code> should now show <code>✔ Connected</code>. In a Claude Code session that was already open, run <code>/mcp</code> and reconnect the server from its menu.</p>
+
+<div class="callout">
+<p><strong>The sign-in belongs to the computer that printed the address, not to the person who approves it.</strong> Approve an address that a colleague's terminal printed, paste the result into their session, and their Claude Code holds access to your account. It works the other way round too. Anyone who can type on your link can open the address on your screen, approve it as themselves, and paste their result into your session. Your Claude Code is then connected to their account, and whatever it files or uploads goes there. Run a sign-in on a link that only you have open. The top of the share page shows a numbered badge for each browser viewer, so one badge means you are alone there.</p>
+</div>
+</section>
+
+<section>
+<h2>Step 6: Answer the confirmation when Claude gives you the link</h2>
+
+<p>Steps 3 to 5 start the sign-in yourself. The change in 2.1.353 is about the other route: you ask for something that needs the server, and Claude replies with a link. Reaching that session through a shell.online link, you have the same <code>localhost</code> problem, and now a question to answer in the terminal as well.</p>
+
+<p>Because No is selected, pressing Enter out of habit declines. Read the question, check that it names the server you meant to connect, then move to Yes and press Enter. The release note does not give the wording of the question, and I have not seen it on screen, so go by what it asks and not by a phrase you expect.</p>
+
+<p>The note gives no reason for the default. My reading is that it guards against the swap in the callout above. <a href="https://www.rfc-editor.org/rfc/rfc6819#section-4.4.1.8">RFC 6819</a> describes the attack: someone authorizes their own account, gets your client to accept the result, and you end up working inside the attacker's resources. If you did not ask for the sign-in, leave it on No. To start over with a link you requested, use <code>/mcp</code> or <code>claude mcp login</code>.</p>
+</section>
+
+<section>
+<h2>Step 7: Close the link</h2>
+
+<p>Type <code>exit</code> in the browser terminal, or stop it from the far computer:</p>
+
+<pre><code>shell list
+shell kill -- &lt;ID&gt;</code></pre>
+
+<p><code>shell list</code> prints the active sessions with their IDs, and <code>shell kill</code> stops the process and closes its link. To keep the shell but drop everyone who has the link, use <code>shell password rotate &lt;ID&gt;</code>; an <a href="/blog/how-to-revoke-a-shared-terminal-link-without-killing-the-process-behind-it/">earlier post on revoking a link</a> covers it. To remove the sign-in itself, run <code>claude mcp logout sentry</code>.</p>
+</section>
+
+<section>
+<h2>What someone watching can do with the address</h2>
+
+<p>The address you paste may be visible to anyone viewing the session, read-only viewers included, and it contains the authorization code. On its own that code should be useless to them. The MCP specification's <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations">security considerations</a> require clients to use PKCE, where the client keeps a secret that the code cannot be exchanged without. <a href="https://www.rfc-editor.org/rfc/rfc7636">RFC 7636</a> defines it, and the <a href="https://cheatsheetseries.owasp.org/cheatsheets/OAuth2_Cheat_Sheet.html">OWASP OAuth cheat sheet</a> explains why a stolen code fails without that secret.</p>
+
+<p>PKCE does not stop the swap. A person who opens your printed address and pastes back their own result is completing the flow your Claude Code started, so every value matches. The <a href="/security/">security page</a> says that anyone with the complete link and password can type with the permissions of the process. Shares are end-to-end encrypted, and an <a href="/blog/end-to-end-encrypted-terminal-sharing-what-the-relay-sees-and-what-it-can-no-lon/">earlier post on what the relay sees</a> explains what that hides from the service in between. It hides nothing from someone who holds the password.</p>
+
+<p>shell's own account sign-in has the same shape. <code>shell auth --no-browser</code> prints an approval address and asks you to paste back the address of the page that will not load. The <a href="https://github.com/TeoSlayer/shell.online">source code</a> shows that it refuses a pasted address whose <code>state</code> value came from a different sign-in.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>shell does not forward ports. It shares a terminal, so <code>localhost</code> on the far computer stays out of reach from your browser. If you have SSH access, you can fix the port with <code>--callback-port</code> when you add the server and forward it with the <code>-L</code> option of <a href="https://man.openbsd.org/ssh">ssh</a>.</li>
+<li>It is not a comfortable job on a phone. shell's documentation describes no way to copy text out of the terminal by touch, and I have not confirmed that a tap follows the hyperlink. Use a laptop for Step 3.</li>
+<li>It does not cover connectors from claude.ai. For those, the same command prints a claude.ai link and exits, and you finish on claude.ai with nothing to paste. Claude Code's documentation says Microsoft 365, Gmail and Google Calendar work only that way.</li>
+<li>shell does not recognize a sign-in. It will not hide the address, stop someone else from answering the prompt, or tell you which account was approved.</li>
+</ul>
+
+<p>I took Claude Code's side of this from its documentation and release notes, and shell's side from its source code. I did not run the flow against a live Sentry account.</p>
+</section>
+
+<section>
+<h2>When two machines need to reach each other</h2>
+
+<p>Pasting an address works because it happens once. If programs on the two computers need to talk regularly, they need a route of their own. <a href="https://pilotprotocol.network/docs/gateway">Pilot Protocol's gateway</a> bridges a port on one node to a local address on another, so ordinary tools such as curl or a browser can open it. Read its notes first: the gateway needs root, and today it is published as a Go library to build into your own program, not as part of the standard install.</p>
+
+<p>Pilot also puts the approval on the machine being reached. Under its <a href="https://pilotprotocol.network/docs/trust">trust model</a>, one agent sends a handshake with a written reason and the other side approves or rejects it. The habit is the one Claude Code's new default asks for: know who is asking before you say yes. For a job about one terminal, a post on <a href="https://pilotprotocol.network/blog/share-a-dev-servers-terminal-with-a-teammate-not-its-port-restarting-on-go-1-26">sharing a dev server's terminal and not its port</a> shows the smaller option.</p>
+</section>
+
+<div class="cta">
+<h3>Finish the next sign-in from wherever you are</h3>
+<p>Install shell on the computer that runs Claude Code, start a named shell in your project, and open the link on your laptop. No account is needed.</p>
+<a href="/docs/">Read the quick start</a>
+</div>

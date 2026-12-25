@@ -1,0 +1,104 @@
+<p>Two small fixes in Claude Code this week were about pasting. <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.339">Version 2.1.339</a>, published on December 7, lists "Fixed a multi-line paste being sent line by line when a slow connection interrupts it". <a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.340">Version 2.1.340</a> followed on December 8 with "Fixed pasted text being lost when you paste twice in quick succession". The first one matters most. Pressing Enter in Claude Code submits your message, so a prompt whose line breaks are read as Enter goes out in pieces instead of as one message.</p>
+
+<p>On a phone, pasting is the practical way to get a long prompt into a terminal. Claude Code's <a href="https://code.claude.com/docs/en/terminal-config">terminal configuration guide</a> says a line break without submitting takes Ctrl+J, or a backslash followed by Enter. A phone keyboard has no Ctrl key. If you drive a Claude Code session from your phone through a shell.online link, over a mobile connection that drops packets, you want the whole prompt to land in the input box once and wait there until you send it.</p>
+
+<p>This guide updates Claude Code, starts it under shell, and uses the Paste button on the share page to insert a multi-line prompt. It then follows the text on its way to the session, shows how to check what arrived before you press enter, and covers prompts too long for one paste.</p>
+
+<section>
+<h2>Step 1: Update Claude Code on the computer</h2>
+
+<p>Both fixes are in Claude Code, not in shell, so start on the machine that will run the session. Check the installed version:</p>
+
+<pre><code>claude --version</code></pre>
+
+<p>It prints a version number. Anything older than 2.1.340 is missing at least one of the two fixes. The <a href="https://code.claude.com/docs/en/setup">setup documentation</a> covers installing and updating; for most installs this is one command:</p>
+
+<pre><code>claude update</code></pre>
+
+<p>Run <code>claude --version</code> again afterwards. A session that is already running keeps the old version until you start a new one.</p>
+</section>
+
+<section>
+<h2>Step 2: Start Claude Code under shell</h2>
+
+<p>From the project directory, start Claude Code with a name you will recognize on the phone:</p>
+
+<pre><code>shell --name prompt-draft claude</code></pre>
+
+<p>shell runs <code>claude</code> in the background on your computer and prints a start card with a browser link, a ten-character password, a QR code that carries both, and the line "Closes when the task exits". That last line is literal: when Claude Code exits, the session and its link end with it. The exact syntax for this and every other command is in the <a href="/cli/">CLI reference</a>.</p>
+
+<p>Scan the QR code with your phone, or open the link and type the password. Shares are <a href="/e2ee/">end-to-end encrypted</a>: the key is derived from that password in the browser and on your computer, and the relay only forwards sealed frames. When a phone connects to a current version of shell, the shared terminal grid switches to 80 columns by 40 rows, which an <a href="/blog/watch-a-coding-agent-remotely-without-shrinking-its-terminal-shell-online-v0-23/">earlier post on the shared grid</a> covers.</p>
+</section>
+
+<section>
+<h2>Step 3: Insert the prompt with the Paste button</h2>
+
+<p>Write the prompt wherever you edit text on the phone and copy it. On the share page, the key bar sits under the terminal on screens 760 pixels wide or narrower, and on devices whose main pointer is a finger. Its first button is Paste, followed by esc, tab, the four arrows, enter and ctrl-c. The bar is hidden on read-only links and after the session stops.</p>
+
+<p>Tap Paste. A dialog titled "Paste into terminal" opens with the line "Review before inserting. Line breaks can run commands." In the same tap, the page asks the browser for the clipboard text. Browsers guard that read closely. <a href="https://webkit.org/blog/10855/async-clipboard-api/">WebKit's write-up of the async clipboard API</a> says a read outside a user gesture is rejected at once, and the security section of <a href="https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API">MDN's Clipboard API overview</a> explains the rest: Firefox and Safari may show a small menu with a single Paste option that you tap to allow the read, and Chromium browsers ask for the <code>clipboard-read</code> permission. When the read works, the text box fills and the dialog says "Ready to insert. Nothing has been sent yet." When it does not, the dialog says "Touch and hold in the text box, then choose Paste", and the system paste menu fills the box instead.</p>
+
+<p>Read the text in the box and edit it there if you need to. Then press Insert into terminal. The dialog closes and the text appears in Claude Code's input box. Nothing is submitted yet: the <a href="/mobile/">mobile guide</a> states that no Enter is added.</p>
+</section>
+
+<section>
+<h2>Step 4: Know what happens to the text on the way</h2>
+
+<p>The share page uses <a href="https://github.com/xtermjs/xterm.js">xterm.js</a> 6.0.0 as its default renderer, and the Paste button hands the text to xterm.js's own paste function. That function does two things. It turns every line feed, and every carriage return followed by a line feed, into a single carriage return, the byte a terminal sends for Enter. Then, if the program in the terminal has turned on bracketed paste mode, it wraps the whole text in two markers, <code>ESC [200~</code> before and <code>ESC [201~</code> after.</p>
+
+<p>Those markers are what let a program tell pasted text from typed text. <a href="https://cirw.in/blog/bracketed-paste">Conrad Irwin's explanation of bracketed paste</a> shows the mechanism: a program writes <code>ESC [?2004h</code> to switch the mode on, and from then on the terminal brackets every paste, so the newlines inside it can be treated as text rather than as Enter. The sequences are listed under mode 2004 in the <a href="https://invisible-island.net/xterm/ctlseqs/ctlseqs.html">xterm control sequences reference</a>. The <a href="https://man7.org/linux/man-pages/man1/bash.1.html">bash manual</a> lists <code>enable-bracketed-paste</code> as on by default for the same reason.</p>
+
+<p>From there the text travels as one piece. The page sends it as a single input frame, encrypted, over a WebSocket. A WebSocket message can be split into fragments and packets on the way, but <a href="https://www.rfc-editor.org/rfc/rfc6455#section-5.4">section 5.4 of RFC 6455</a> defines how fragments make up one message, and the receiving side hands the program the message whole. The relay forwards input frames to your computer unchanged, and on macOS and Linux, which is the code path I read, shell writes each frame to the session's terminal in one write call. A slow phone connection changes when the prompt arrives, not how it is cut.</p>
+
+<p>Longer pastes are different. shell's <a href="/docs/">documentation</a> says paste input is split into bounded 16 KiB frames and waits when the connection is busy. In the code, the page holds frames back while the WebSocket's <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSocket/bufferedAmount">bufferedAmount</a> is at 256 KiB or more. A 40 KiB paste into the page on a laptop therefore reaches the computer as three frames, which can arrive with gaps between them on a poor link. That is the kind of interrupted paste the 2.1.339 note describes, and it is why the update in Step 1 comes first.</p>
+</section>
+
+<section>
+<h2>Step 5: Check the input box, then press enter</h2>
+
+<p>Claude Code shows a long paste as a placeholder. Its terminal guide says that when you paste more than 800 characters or more than three lines, the input collapses to something like <code>[Pasted text #1 +120 lines]</code>, and the full content is still sent when you submit. On the phone you should see one placeholder and no reply from Claude yet. If the prompt went out as several messages instead, quit, check the version from Step 1, and try again.</p>
+
+<p>When it looks right, tap enter on the key bar to submit.</p>
+
+<p>If you want to throw the draft away instead, tap esc twice. The <a href="https://code.claude.com/docs/en/interactive-mode">interactive mode reference</a> says a double Esc clears the input when it contains text and saves the draft to history, so the up arrow brings it back. That holds outside vim mode.</p>
+
+<div class="callout">
+<p><strong>Do not clear a draft with ctrl-c.</strong> Claude Code's reference says that when nothing is running, the first Ctrl+C clears the input and a second one exits Claude Code. Exiting ends this shell session and its link, because the start card's "Closes when the task exits" applies. A related refusal is harmless: if a teammate on the same link, or someone at the computer, typed in the last 1.8 seconds, the page shows a line such as "Local owner is typing…", input is turned off, and Insert into terminal answers "Input is unavailable. Reconnect or ask for input access, then try again." Your text stays in the box. Wait two seconds and press Insert again.</p>
+</div>
+</section>
+
+<section>
+<h2>Step 6: Handle a prompt longer than one paste</h2>
+
+<p>The Paste dialog accepts up to 12 KB, measured as 12,288 bytes of UTF-8. A comment in the page's source gives the reason: it leaves room for framing inside the relay's 16 KiB input limit, so a dialog paste always fits in one frame. A longer clipboard is refused with "Clipboard is too large. Paste a smaller selection (up to 12 KB)."</p>
+
+<p>You have two options. The first is to insert the prompt in two parts. A long part shows as its own numbered placeholder in the same input box, and you press enter once at the end. Reopening the dialog takes a few seconds, so two dialog inserts are rarely in quick succession. Two fast pastes on a laptop are, and that is the case where 2.1.340 stopped the second one from being lost.</p>
+
+<p>The second option is the one Claude Code's own guide recommends for very large inputs such as entire files or long logs: write the content to a file and ask Claude to read it. From a phone this works when the file is already in the project, such as a spec a teammate committed, and your pasted prompt only says what to do with it.</p>
+</section>
+
+<section>
+<h2>What this setup does not do</h2>
+
+<ul>
+<li>It does not change how Claude Code reads input. The two fixes are Claude Code's; shell only delivers a dialog paste as one frame.</li>
+<li>It does not press enter for you or confirm what Claude did with the prompt. You read the screen.</li>
+<li>It does not sync clipboards. The page reads your clipboard only when you tap Paste.</li>
+<li>It does not check what you paste. A pasted API key goes to the terminal like any other text, and the dialog's warning that line breaks can run commands is real for programs that have not turned on bracketed paste.</li>
+<li>It does not queue a paste while the page is offline. Insert only works on an open connection with input access, and read-only viewers get no Paste button.</li>
+<li>I read the default xterm.js renderer's paste path. The alpha Refstream renderer is a separate code path, and I have not checked whether it brackets pastes the same way.</li>
+</ul>
+
+<p>Anyone with the link and password can type into this session, Paste button included. If you shared it with a teammate and want to take typing back, <code>shell password rotate &lt;ID&gt;</code> revokes the old password without stopping Claude Code, which a <a href="/blog/how-to-revoke-a-shared-terminal-link-without-killing-the-process-behind-it/">guide to revoking a shared link</a> walks through. If you would rather read Claude Code as a conversation than as a terminal grid, the <a href="/blog/watch-claude-code-from-your-phone-as-a-conversation-not-an-80-column-grid/">post on the chat view</a> covers that. The <a href="/security/">security page</a> covers who can watch and who can type, and the source for everything above is in the <a href="https://github.com/TeoSlayer/shell.online">shell.online repository</a>.</p>
+</section>
+
+<section>
+<h2>Where Pilot Protocol fits</h2>
+
+<p>A paste splitting into lines is a small case of a general problem: a network carries data in pieces, and the receiver has to know where one message ends. shell.online is developed by <a href="https://pilotprotocol.network/">Pilot Protocol</a>, a networking stack for agents, which deals with the same question at the transport layer. Its post on <a href="https://pilotprotocol.network/blog/userspace-tcp-over-udp-stack-pure-go">building a userspace TCP stack over UDP in pure Go</a> describes sliding windows, retransmission timers, and Nagle's algorithm, which coalesces small writes into larger packets and holds them for at most 40 milliseconds. When a link between two agents is slow, the <a href="https://pilotprotocol.network/docs/diagnostics">diagnostics documentation</a> shows how to look: <code>pilotctl connections</code> reports each connection's congestion window, smoothed round-trip time and selective acknowledgement data.</p>
+</section>
+
+<div class="cta">
+<h3>Paste once, press enter once</h3>
+<p>Update Claude Code, start it under shell, and use the Paste button for anything longer than a line. Installing shell takes one command on macOS, Linux or Windows.</p>
+<a href="/platforms/">Install shell.online</a>
+</div>
